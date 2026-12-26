@@ -9,10 +9,10 @@ InstallDir "$LOCALAPPDATA\Programs\Wazn"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
-VIProductVersion "1.2.0.0"
+VIProductVersion "1.2.1.0"
 VIAddVersionKey "ProductName" "Wazn"
 VIAddVersionKey "FileDescription" "Wazn Setup"
-VIAddVersionKey "FileVersion" "1.2.0"
+VIAddVersionKey "FileVersion" "1.2.1"
 VIAddVersionKey "LegalCopyright" "Wazn"
 !define MUI_ICON "${SRC}/assets/icon.ico"
 !define MUI_UNICON "${SRC}/assets/icon.ico"
@@ -66,7 +66,7 @@ Section
   CreateShortcut "$DESKTOP\Wazn.lnk" "$INSTDIR\Wazn.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "Wazn"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.2.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.2.1"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Wazn.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'

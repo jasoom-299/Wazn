@@ -18,6 +18,8 @@ const ASSET: &str = "WaznSetup.exe";
 pub enum Cmd {
     /// the window was opened
     Look,
+    /// "check for updates" was pressed: look now, and answer also when there is nothing
+    Ask,
     /// the person pressed the button
     Install,
 }
@@ -216,22 +218,37 @@ pub fn run(core: Arc<Core>, rx: Receiver<Cmd>) {
     let mut found: Option<Found> = None;
     let mut last: Option<Instant> = None;
     let mut want = true;
+    let mut asked = false;
     loop {
-        if want && found.is_none() && last.map(|t| t.elapsed().as_secs() > 300).unwrap_or(true) {
+        if asked {
+            // every press gets an answer, but nobody can hammer the page
+            std::thread::sleep(last.map(|t| Duration::from_secs(2).saturating_sub(t.elapsed())).unwrap_or_default());
+        }
+        if asked || want && found.is_none() && last.map(|t| t.elapsed().as_secs() > 300).unwrap_or(true) {
             last = Some(Instant::now());
             match look() {
                 Ok(Some(f)) => {
                     core.set_update(json!({"ev": "update", "state": "available", "version": f.version, "size": f.size}));
                     found = Some(f);
                 }
-                Ok(None) => {}
-                // no internet is no reason to bother anyone
-                Err(e) => core.log(format!("update check: {e}")),
+                Ok(None) => {
+                    if asked {
+                        core.emit(json!({"ev": "update_checked", "ok": true}));
+                    }
+                }
+                Err(e) => {
+                    core.log(format!("update check: {e}"));
+                    // no internet is no reason to bother anyone who did not ask
+                    if asked {
+                        core.emit(json!({"ev": "update_checked", "ok": false}));
+                    }
+                }
             }
         }
-        want = false;
+        (want, asked) = (false, false);
         match rx.recv_timeout(Duration::from_secs(6 * 3600)) {
             Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => want = true,
+            Ok(Cmd::Ask) => asked = true,
             Ok(Cmd::Install) => {
                 if let Some(f) = &found {
                     match install(&core, f) {

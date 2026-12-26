@@ -499,6 +499,7 @@ function settings(){
   const perf=h("span",{class:"soft"});ticks.push(m=>say(perf,m.mic||m.load>.002?t("perf",{x:Math.max(.1,m.load*100).toFixed(1)})+(m.d&&cable()?t("delay",{x:m.d}):""):t("perf_idle")));
   return h("div",{class:"page","data-keep":"set"},h("div",{class:"settings"},
     h("section",{},h("h2",{},t("general")),
+      kv(t("version",{x:S.version}),btn(t("up_check"),()=>{upNote=t("up_checking");upSaid();send({cmd:"update_ask"})}),upEl=h("span",{role:"status"},upNote)),
       kv(t("lang"),seg("lang",[["ar","العربية"],["en","English"]])),
       kv(t("theme"),seg("general.theme",[["auto",t("t_auto")],["dark",t("t_dark")],["light",t("t_light")]])),
       kv(t("startup"),sw("general.startup",t("startup"))),
@@ -516,7 +517,7 @@ function settings(){
       h("h2",{},t("help")),
       kv(t("reset_route"),btn(t("reset_route"),()=>send({cmd:"reset_routing"})),t("reset_route_h")),
       h("div",{class:"row wrap",style:"padding:14px 0"},btn(t("guide"),welcome),btn(t("export"),()=>send({cmd:"export"})),btn(t("import"),()=>send({cmd:"import"})),btn(t("logs"),()=>send({cmd:"open",what:"log"})),btn(t("reset_all"),()=>ask(t("reset_q"),t("yes_reset"),()=>send({cmd:"reset_all"})),"warn")),
-      h("p",{class:"small"},perf),h("p",{class:"small faint"},t("version",{x:S.version})))));
+      h("p",{class:"small"},perf))));
 }
 
 /* ---------- first run ---------- */
@@ -537,10 +538,11 @@ function welcome(){
 let welTick=null;
 
 /* ---------- update: the page waits, blurred, until the new version is in ---------- */
-let upd=null,updBody=null;
+let upd=null,updBody=null,upNote="",upEl=null;
+function upSaid(){if(upEl)upEl.textContent=upNote}
 function update(u){
   if(!u||!u.state)return;
-  S.update=u;
+  S.update=u;upNote="";upSaid();
   if(!upd){
     wel?.close();for(const d of[...dialogs])d.close();document.querySelector(".menu")?.remove();
     updBody=h("div");upd=h("dialog",{class:"upd","aria-label":t("up_title")},updBody);
@@ -588,6 +590,7 @@ window.W={on(m){
     case"m":L.meters=m;paintMeters();welTick&&welTick(m);break;
     case"hello":S=m;C=m.config;L.apps=m.apps||[];draw();if(m.update?.state)update(m.update.state==="failed"?{...m.update,state:"available"}:m.update);else if(!C.welcomed)welcome();break;
     case"update":update(m);break;
+    case"update_checked":upNote=t(m.ok?"up_none":"up_off");upSaid();break;
     case"config":C=m.config;draw();break;
     case"system":{const had=!!cable();S.system=m;draw();if(!had&&cable()&&wel?.open)welcome();break}
     case"apps":L.apps=m.apps;if(page==="mixer"||page==="fx")draw();break;

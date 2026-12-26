@@ -342,6 +342,7 @@ impl Core {
                 self.update(update::Cmd::Look);
             }
             "update" => self.update(update::Cmd::Install),
+            "update_ask" => self.update(update::Cmd::Ask),
             "set" => match config::set_path(&self.config(), &s("path"), m["value"].clone()) {
                 Ok(c) => self.replace(c, false),
                 Err(e) => {

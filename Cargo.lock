@@ -3957,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "wazn"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64",
  "png",
