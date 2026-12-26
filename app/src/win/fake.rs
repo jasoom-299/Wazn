@@ -22,7 +22,11 @@ static PARKED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 pub fn enabled() -> bool {
     std::env::var_os("WAZN_FAKE").is_some()
 }
-pub fn park(pid: u32, on: bool) {
+pub fn park(pid: u32, device: Option<&str>) {
+    // told on the console, so that a test can read where every program was sent
+    let name = device.map(|d| enumerator().map(|e| list(&e, eRender)).unwrap_or_default().into_iter().find(|x| x.id == d).map(|x| x.name).unwrap_or_default());
+    println!("route {pid} -> {}", name.as_deref().unwrap_or("default"));
+    let on = name.map(|n| n.contains("S/PDIF")).unwrap_or(false);
     let mut g = PARKED.lock().unwrap();
     let s = g.get_or_insert_with(HashSet::new);
     if on { s.insert(pid); } else { s.remove(&pid); }
@@ -77,7 +81,12 @@ fn all() -> &'static Vec<Fake> {
     })
 }
 pub fn sessions() -> Vec<Session> {
-    all().iter().map(|f| Session { key: f.name.into(), pid: f.pid, active: f.hz > 0.0, system: false, vol: f.vol.clone(), meter: None }).collect()
+    let mut v: Vec<Session> = all().iter().map(|f| Session { key: f.name.into(), pid: f.pid, active: f.hz > 0.0, system: false, vol: f.vol.clone(), meter: None }).collect();
+    // Windows' own sounds
+    if let Some(f) = all().last() {
+        v.push(Session { key: "system".into(), pid: 0, active: false, system: true, vol: f.vol.clone(), meter: None });
+    }
+    v
 }
 pub fn path(pid: u32) -> Option<(&'static str, &'static str)> {
     if pid < 900_000 { return None; }

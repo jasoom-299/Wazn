@@ -24,6 +24,8 @@ pub struct ChanParams {
     pub fx: FxCfg,
     /// effects are really running (a parking output exists)
     pub fx_live: bool,
+    /// where this channel is heard when it has effects; None = the headphones
+    pub out: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
@@ -54,8 +56,26 @@ pub enum Msg {
     Move { pid: u32, chan: usize },
     Remove { pid: u32 },
     ClipSink(Option<SyncSender<Vec<f32>>>),
+    /// a sound of the board, 16-bit stereo at 48 kHz
+    Play { id: String, pcm: Arc<Vec<i16>>, friends: f32, me: f32 },
+    /// one sound, or all of them
+    Stop(Option<String>),
+    Try(Try),
     Quit,
 }
+
+/// The microphone trial: say something, then hear it the way friends would.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Try {
+    Record,
+    /// play the take in a circle; true = through the whole voice chain
+    Play(bool),
+    /// stop playing, keep the take
+    Pause,
+    End,
+}
+/// Longest take, in blocks.
+const TAKE: usize = 8 * 100;
 
 /// Numbers the window shows. Written by the audio thread, read by anyone.
 #[derive(Default)]
@@ -82,6 +102,16 @@ pub struct Live {
     pub want_wave: AtomicBool,
     pub wave: Mutex<Vec<f32>>,
     pub error: Mutex<String>,
+    /// microphone trial: 0 nothing, 1 recording, 2 a take is waiting, 3 plays it raw, 4 plays it finished
+    pub trial: AtomicU32,
+    /// how far, 0..1
+    pub trial_at: AtomicU32,
+    /// what the take was like: loudness of the voice, of the room, and the highest peak, in dB
+    pub trial_voice: AtomicU32,
+    pub trial_room: AtomicU32,
+    pub trial_peak: AtomicU32,
+    /// sounds that play right now
+    pub playing: Mutex<Vec<String>>,
 }
 fn put(a: &AtomicU32, v: f32) {
     a.store(v.to_bits(), Relaxed);
@@ -155,16 +185,47 @@ impl Out {
     }
 }
 
+/// One pair of ears: an output device and what is mixed for it.
+struct Phone {
+    id: String,
+    out: Option<Out>,
+    retry: Option<Instant>,
+    l: Vec<f32>,
+    r: Vec<f32>,
+    lim: Limiter,
+}
+
+struct Playing {
+    id: String,
+    pcm: Arc<Vec<i16>>,
+    at: usize,
+    friends: f32,
+    me: f32,
+    /// blocks left of the fade-out after "stop"
+    fade: Option<u32>,
+}
+
+/// Loudness of the voice and of the room in a take: the loud and the quiet end of its 10 ms pieces.
+pub fn judge(take: &[f32]) -> (f32, f32, f32) {
+    let mut e: Vec<f32> = take.chunks_exact(BLOCK).map(|b| wazn_dsp::lin_to_db(wazn_dsp::rms(b)).max(-100.0)).collect();
+    if e.is_empty() {
+        return (-100.0, -100.0, -100.0);
+    }
+    e.sort_by(|a, b| a.total_cmp(b));
+    let at = |q: f32| e[((e.len() - 1) as f32 * q) as usize];
+    (at(0.85), at(0.10), wazn_dsp::lin_to_db(peak(take)).max(-100.0))
+}
+
 struct Io {
     en: windows::Win32::Media::Audio::IMMDeviceEnumerator,
     mic: Option<Capture>,
     mic_fifo: AsyncFifo,
     mono: MonoMix,
     voice_out: Option<Out>,
-    phones: Option<Out>,
+    phones: Vec<Phone>,
     listen: Option<Capture>,
     listen_fifo: AsyncFifo,
-    retry: [Option<Instant>; 4],
+    retry: [Option<Instant>; 3],
 }
 
 /// Precise 10 ms ticks without raising the timer rate of the whole computer.
@@ -221,17 +282,16 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
         mic_fifo: AsyncFifo::new(1, 480),
         mono: MonoMix::default(),
         voice_out: None,
-        phones: None,
+        phones: vec![],
         listen: None,
         listen_fifo: AsyncFifo::new(2, 960),
-        retry: [None; 4],
+        retry: [None; 3],
     };
     let mut chain = MicChain::default();
     let mut chans: Vec<Chan> = (0..CHANNELS).map(|_| Chan { fx: FxChain::default(), own_now: 0.0, share_now: 0.0 }).collect();
     let mut apps: Vec<App> = vec![];
     let mut clip: Option<SyncSender<Vec<f32>>> = None;
     let mut out_lim = Limiter::new(-1.0);
-    let mut hp_lim = Limiter::new(-0.3);
     let tick = Ticker::new();
 
     let mut voice = vec![0.0f32; BLOCK];
@@ -239,19 +299,27 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
     let mut cl = vec![vec![0.0f32; BLOCK]; CHANNELS];
     let mut cr = vec![vec![0.0f32; BLOCK]; CHANNELS];
     let (mut fl, mut fr) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
-    let (mut hl, mut hr) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
     let mut inter = vec![0.0f32; BLOCK * 2];
     let mut mono = vec![];
     let mut duck = 1.0f32;
     let mut voice_hold = 0u32;
     let mut mon_now = 0.0f32;
+    // channels whose programs are silent need no effects
+    let mut silent = [u32::MAX; CHANNELS];
+    let mut sounds: Vec<Playing> = vec![];
+    let mut trial = 0u32;
+    let mut take: Vec<f32> = vec![];
+    let mut take_at = 0usize;
+    let mut rounds = 0u32;
+    // the voice settings in use: during a trial the mute button must not silence the take
+    let mut voice_cfg = MicCfg::default();
 
     let mut t0 = Instant::now();
     let mut done: u64 = 0;
     let mut load = 0.0f32;
     loop {
         // --- orders ---
-        let busy = p.mic.is_some() || p.voice_out.is_some() || p.listen.is_some() || clip.is_some() || !apps.is_empty() || p.chans.iter().any(|c| c.fx_live);
+        let busy = p.mic.is_some() || p.voice_out.is_some() || p.listen.is_some() || clip.is_some() || !apps.is_empty() || p.chans.iter().any(|c| c.fx_live) || !sounds.is_empty() || trial > 2;
         live.running.store(busy, Relaxed);
         loop {
             let m = if busy {
@@ -264,7 +332,7 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
                 // nothing to do: sleep until told otherwise, zero processor time
                 io.mic = None;
                 io.voice_out = None;
-                io.phones = None;
+                io.phones.clear();
                 io.listen = None;
                 match rx.recv() {
                     Ok(m) => {
@@ -287,16 +355,13 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
                         io.voice_out = None;
                         io.retry[1] = None;
                     }
-                    if n.headphones != p.headphones {
-                        io.phones = None;
-                        io.retry[2] = None;
-                    }
                     if n.listen != p.listen {
                         io.listen = None;
                         io.listen_fifo.clear();
-                        io.retry[3] = None;
+                        io.retry[2] = None;
                     }
                     chain.configure(&n.mic_cfg);
+                    voice_cfg = MicCfg { mute: n.mic_cfg.mute && trial == 0, ..n.mic_cfg.clone() };
                     for (c, q) in chans.iter_mut().zip(n.chans.iter()) {
                         c.fx.configure(&q.fx);
                     }
@@ -319,6 +384,44 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
                 }
                 Msg::Remove { pid } => apps.retain(|a| a.pid != pid),
                 Msg::ClipSink(s) => clip = s,
+                Msg::Play { id, pcm, friends, me } => {
+                    // pressed again: from the start, not on top of itself
+                    sounds.retain(|s| s.id != id);
+                    if sounds.len() < 12 {
+                        sounds.push(Playing { id, pcm, at: 0, friends, me, fade: None });
+                    }
+                    told(&live, &sounds);
+                }
+                Msg::Stop(id) => {
+                    for s in sounds.iter_mut().filter(|s| id.as_ref().map(|i| *i == s.id).unwrap_or(true)) {
+                        s.fade = s.fade.or(Some(4));
+                    }
+                }
+                Msg::Try(t) => {
+                    trial = match t {
+                        Try::Record => {
+                            take.clear();
+                            1
+                        }
+                        Try::Play(done) if !take.is_empty() => {
+                            if trial < 3 {
+                                take_at = 0;
+                                rounds = 0;
+                            }
+                            if done { 4 } else { 3 }
+                        }
+                        Try::Pause if trial > 2 => 2,
+                        _ => {
+                            // stopping a recording early keeps what was said
+                            if trial == 1 && take.len() > BLOCK * 60 { judged(&live, &take); 2 } else { 0 }
+                        }
+                    };
+                    if trial == 0 {
+                        take = vec![];
+                    }
+                    voice_cfg = MicCfg { mute: p.mic_cfg.mute && trial == 0, ..p.mic_cfg.clone() };
+                    live.trial.store(trial, Relaxed);
+                }
                 Msg::Quit => return,
             }
             if !busy {
@@ -330,7 +433,7 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
         }
 
         // --- devices ---
-        open_missing(&mut io, &p, &live);
+        open_missing(&mut io, &p, &live, trial > 2 || !sounds.is_empty());
         if let Some(m) = &mut io.mic {
             let (f, mm) = (&mut io.mic_fifo, &mut io.mono);
             if m.drain(|x| {
@@ -365,14 +468,45 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
         while done < due {
             done += 1;
             let work = Instant::now();
-            let m = if io.mic.is_some() {
+            if io.mic.is_some() {
                 io.mic_fifo.pull(&mut voice);
-                chain.process(&p.mic_cfg, &mut voice);
-                chain.meters
             } else {
                 voice.fill(0.0);
+            }
+            if trial == 1 {
+                take.extend_from_slice(&voice);
+                put(&live.trial_at, take.len() as f32 / (TAKE * BLOCK) as f32);
+                if take.len() >= TAKE * BLOCK {
+                    judged(&live, &take);
+                    trial = 2;
+                    live.trial.store(2, Relaxed);
+                }
+            } else if trial > 2 {
+                // the take goes round in a circle, with a short pause, in place of the microphone
+                let gap = 60 * BLOCK;
+                match take.get(take_at..take_at + BLOCK) {
+                    Some(b) => voice.copy_from_slice(b),
+                    None => voice.fill(0.0),
+                }
+                put(&live.trial_at, (take_at as f32 / take.len() as f32).min(1.0));
+                take_at += BLOCK;
+                if take_at >= take.len() + gap {
+                    take_at = 0;
+                    rounds += 1;
+                    if rounds >= 12 {
+                        trial = 2;
+                        live.trial.store(2, Relaxed);
+                    }
+                }
+            }
+            let m = if trial == 3 || io.mic.is_none() && trial < 3 {
                 Default::default()
+            } else {
+                chain.process(&voice_cfg, &mut voice);
+                chain.meters
             };
+            // while you listen to a take, and while you are muted, friends hear nothing of it
+            let to_friends = trial < 3 && !(trial > 0 && p.mic_cfg.mute);
 
             for c in 0..CHANNELS {
                 cl[c].fill(0.0);
@@ -395,8 +529,10 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
 
             fl.fill(0.0);
             fr.fill(0.0);
-            hl.fill(0.0);
-            hr.fill(0.0);
+            for h in io.phones.iter_mut() {
+                h.l.fill(0.0);
+                h.r.fill(0.0);
+            }
             // speaking? then make room for the voice
             if m.voice > 0.55 && m.output > 0.02 {
                 voice_hold = 35;
@@ -412,13 +548,15 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
             for (c, q) in p.chans.iter().enumerate().take(CHANNELS) {
                 let st = &mut chans[c];
                 if q.fx_live {
-                    st.fx.process(&q.fx, &mut cl[c], &mut cr[c]);
+                    silent[c] = if peak(&cl[c]) == 0.0 && peak(&cr[c]) == 0.0 { silent[c].saturating_add(1) } else { 0 };
                     let (a, b) = (st.own_now, q.own);
                     st.own_now = b;
-                    for i in 0..BLOCK {
-                        let g = a + (b - a) * (i as f32 + 1.0) / BLOCK as f32;
-                        hl[i] += cl[c][i] * g;
-                        hr[i] += cr[c][i] * g;
+                    // a second after the last sound every echo and filter has died away
+                    if silent[c] < 100 {
+                        st.fx.process(&q.fx, &mut cl[c], &mut cr[c]);
+                        if let Some(h) = ears(&mut io.phones, q.out.as_ref().or(p.headphones.as_ref())) {
+                            add(h, &cl[c], &cr[c], a, b);
+                        }
                     }
                 }
                 let to = if q.share && p.share_on && (!p.mic_cfg.mute || p.through_mute) { q.share_vol } else { 0.0 };
@@ -435,9 +573,43 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
             }
 
             // to friends
-            for i in 0..BLOCK {
-                fl[i] += voice[i];
-                fr[i] += voice[i];
+            if to_friends {
+                for i in 0..BLOCK {
+                    fl[i] += voice[i];
+                    fr[i] += voice[i];
+                }
+            }
+            // --- the sound board ---
+            if !sounds.is_empty() {
+                let n = sounds.len();
+                for s in sounds.iter_mut() {
+                    let (g0, g1) = match s.fade {
+                        Some(k) => (k as f32 / 4.0, k.saturating_sub(1) as f32 / 4.0),
+                        None => (1.0, 1.0),
+                    };
+                    let part = s.pcm.get(s.at..).unwrap_or(&[]);
+                    let (mut sl, mut sr) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+                    for (i, f) in part.chunks_exact(2).take(BLOCK).enumerate() {
+                        let g = (g0 + (g1 - g0) * i as f32 / BLOCK as f32) / 32768.0;
+                        sl[i] = f[0] as f32 * g;
+                        sr[i] = f[1] as f32 * g;
+                    }
+                    for i in 0..BLOCK {
+                        fl[i] += sl[i] * s.friends;
+                        fr[i] += sr[i] * s.friends;
+                    }
+                    if let Some(h) = ears(&mut io.phones, p.headphones.as_ref()) {
+                        add(h, &sl, &sr, s.me, s.me);
+                    }
+                    s.at += BLOCK * 2;
+                    if let Some(k) = &mut s.fade {
+                        *k = k.saturating_sub(1);
+                    }
+                }
+                sounds.retain(|s| s.at < s.pcm.len() && s.fade != Some(0));
+                if sounds.len() != n {
+                    told(&live, &sounds);
+                }
             }
             out_lim.process(&mut [&mut fl, &mut fr]);
             if let Some(o) = &mut io.voice_out {
@@ -448,22 +620,22 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
                 o.fifo.push(&inter);
             }
             // to your ears
-            let mt = p.monitor.unwrap_or(0.0);
+            let mt = if trial > 2 { 1.0 } else { p.monitor.unwrap_or(0.0) };
             if mt > 0.0 || mon_now > 0.0 {
-                for i in 0..BLOCK {
-                    let g = mon_now + (mt - mon_now) * (i as f32 + 1.0) / BLOCK as f32;
-                    hl[i] += voice[i] * g;
-                    hr[i] += voice[i] * g;
+                if let Some(h) = ears(&mut io.phones, p.headphones.as_ref()) {
+                    add(h, &voice, &voice, mon_now, mt);
                 }
                 mon_now = mt;
             }
-            hp_lim.process(&mut [&mut hl, &mut hr]);
-            if let Some(o) = &mut io.phones {
-                for i in 0..BLOCK {
-                    inter[i * 2] = hl[i];
-                    inter[i * 2 + 1] = hr[i];
+            for h in io.phones.iter_mut() {
+                h.lim.process(&mut [&mut h.l, &mut h.r]);
+                if let Some(o) = &mut h.out {
+                    for i in 0..BLOCK {
+                        inter[i * 2] = h.l[i];
+                        inter[i * 2 + 1] = h.r[i];
+                    }
+                    o.fifo.push(&inter);
                 }
-                o.fifo.push(&inter);
             }
             // to the clip encoder: computer sound on 1-2, voice on 3-4
             if let Some(s) = &clip {
@@ -506,9 +678,9 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
                 let _ = gone.send(());
             }
         }
-        if let Some(o) = &mut io.phones {
-            if o.pump(&live).is_err() {
-                io.phones = None;
+        for h in io.phones.iter_mut() {
+            if h.out.as_mut().map(|o| o.pump(&live).is_err()).unwrap_or(false) {
+                h.out = None;
                 let _ = gone.send(());
             }
         }
@@ -523,7 +695,30 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
     }
 }
 
-fn open_missing(io: &mut Io, p: &Params, live: &Live) {
+/// Which sounds the window should show as playing.
+fn told(live: &Live, s: &[Playing]) {
+    *live.playing.lock().unwrap() = s.iter().map(|s| s.id.clone()).collect();
+}
+fn judged(live: &Live, take: &[f32]) {
+    let (v, r, p) = judge(take);
+    put(&live.trial_voice, v);
+    put(&live.trial_room, r);
+    put(&live.trial_peak, p);
+}
+fn ears<'a>(v: &'a mut [Phone], id: Option<&String>) -> Option<&'a mut Phone> {
+    let id = id?;
+    v.iter_mut().find(|h| h.id == *id)
+}
+fn add(h: &mut Phone, l: &[f32], r: &[f32], from: f32, to: f32) {
+    for i in 0..BLOCK {
+        let g = from + (to - from) * (i as f32 + 1.0) / BLOCK as f32;
+        h.l[i] += l[i] * g;
+        h.r[i] += r[i] * g;
+    }
+}
+
+/// `ears_too`: something of ours has to be heard in the headphones right now.
+fn open_missing(io: &mut Io, p: &Params, live: &Live, ears_too: bool) {
     // a device that failed is tried again every second, not a hundred times
     fn ready(r: &mut Option<Instant>) -> bool {
         let ok = r.map(|t| t.elapsed().as_millis() > 1000).unwrap_or(true);
@@ -556,24 +751,50 @@ fn open_missing(io: &mut Io, p: &Params, live: &Live) {
         }
     }
     live.voice_ok.store(io.voice_out.is_some(), Relaxed);
-    let need_phones = p.monitor.is_some() || p.chans.iter().any(|c| c.fx_live);
-    if !need_phones {
-        io.phones = None;
-        io.retry[2] = None;
-    } else if let (None, Some(id)) = (&io.phones, &p.headphones) {
-        if ready(&mut io.retry[2]) {
-            match open_id(&io.en, id).and_then(|d| Render::device(&d, 25)) {
-                Ok(r) => io.phones = Some(Out::new(r)),
+    // --- every output somebody listens to ---
+    let main = (p.monitor.is_some() || ears_too).then_some(p.headphones.as_ref()).flatten();
+    let mut want: Vec<&String> = main.into_iter().collect();
+    for q in p.chans.iter().filter(|q| q.fx_live) {
+        if let Some(id) = q.out.as_ref().or(p.headphones.as_ref()) {
+            if !want.contains(&id) {
+                want.push(id);
+            }
+        }
+    }
+    io.phones.retain(|h| want.contains(&&h.id));
+    for id in want {
+        if !io.phones.iter().any(|h| h.id == *id) {
+            io.phones.push(Phone { id: id.clone(), out: None, retry: None, l: vec![0.0; BLOCK], r: vec![0.0; BLOCK], lim: Limiter::new(-0.3) });
+        }
+    }
+    for h in io.phones.iter_mut().filter(|h| h.out.is_none()) {
+        if ready(&mut h.retry) {
+            match open_id(&io.en, &h.id).and_then(|d| Render::device(&d, 25)) {
+                Ok(r) => h.out = Some(Out::new(r)),
                 Err(e) => fail("headphones", e),
             }
         }
     }
     if let (None, Some(id)) = (&io.listen, &p.listen) {
-        if ready(&mut io.retry[3]) {
+        if ready(&mut io.retry[2]) {
             match open_id(&io.en, id).and_then(|d| Capture::device(&d, 2, true)) {
                 Ok(c) => io.listen = Some(c),
                 Err(e) => fail("listen", e),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_take_is_judged() {
+        // two seconds of quiet room, three of speech-like sound
+        let mut x: Vec<f32> = (0..96_000).map(|i| if i % 2 == 0 { 0.001 } else { -0.001 }).collect();
+        x.extend((0..144_000).map(|i| (i as f32 * 0.05).sin() * 0.1));
+        let (v, r, p) = judge(&x);
+        assert!((v + 23.0).abs() < 1.0 && (r + 60.0).abs() < 1.0 && (p + 20.0).abs() < 0.5, "{v} {r} {p}");
+        assert_eq!(judge(&[]).0, -100.0);
     }
 }

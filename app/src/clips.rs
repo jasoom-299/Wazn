@@ -4,6 +4,7 @@
 use crate::config::Clips;
 use crate::core::Core;
 use crate::engine::Msg;
+use crate::win::note::Mark;
 use crate::win::proc::Screen;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -217,6 +218,17 @@ fn run_quiet(mut c: Command, limit: Duration) -> Result<String, String> {
         }
     }
 }
+/// The sound of any file as 48 kHz stereo, 32-bit float, at most `secs` long.
+pub fn decode(src: &Path, secs: f32) -> Result<Vec<u8>, String> {
+    let mut c = command_low();
+    c.args(["-hide_banner", "-loglevel", "error", "-i"]).arg(src);
+    c.args(["-map", "0:a:0", "-vn", "-t", &format!("{secs:.1}"), "-ac", "2", "-ar", "48000", "-f", "f32le", "pipe:1"]);
+    let o = c.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if o.stdout.is_empty() {
+        return Err(tail(&String::from_utf8_lossy(&o.stderr)));
+    }
+    Ok(o.stdout)
+}
 fn tail(s: &str) -> String {
     let l: Vec<&str> = s.lines().filter(|l| !l.trim().is_empty()).collect();
     l[l.len().saturating_sub(4)..].join("\n")
@@ -289,7 +301,30 @@ impl Clipper {
         Clipper { core, run: None, game: None, game_left: None, route, fails: 0, retry_at: Instant::now(), recording: false, clock: Instant::now(), state: Value::Null, meta, checked: None }
     }
 
+    /// A recording that was cut off by a crash or a power failure is still there, only unfinished.
+    fn rescue(&self) {
+        let dir = folder(&self.core.config().clips);
+        let Ok(rd) = std::fs::read_dir(&dir) else { return };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            // ".Game 2026-12-26 08-41-12.ts", the name record() gives
+            let Some(name) = n.strip_prefix('.').and_then(|n| n.strip_suffix(".ts")) else { continue };
+            let big = e.metadata().map(|m| m.len() > 200_000).unwrap_or(false);
+            if game_of(&format!("{name}.mp4")).is_empty() {
+                continue;
+            }
+            if big {
+                self.core.log(format!("unfinished recording found: {n}"));
+                let (core, dir, name) = (self.core.clone(), dir.clone(), name.to_string());
+                std::thread::spawn(move || finish(&core, Ok(()), &e.path(), &dir, &name, "recorded"));
+            } else {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+
     pub fn run(mut self, rx: Receiver<Cmd>) {
+        self.rescue();
         loop {
             match rx.recv_timeout(Duration::from_millis(if self.run.is_some() || self.recording { 500 } else { 1500 })) {
                 Ok(c) => match c {
@@ -549,21 +584,31 @@ impl Clipper {
     fn save(&mut self, secs: u32) {
         let cfg = self.core.config().clips.clone();
         let Some(r) = &self.run else {
-            self.core.emit(json!({"ev": "clip_error", "what": if !cfg.on { "off" } else if cfg.when == "always" || self.game.is_some() { "early" } else { "waiting" }}));
+            let what = if !cfg.on { "off" } else if cfg.when == "always" || self.game.is_some() { "early" } else { "waiting" };
+            self.core.emit(json!({"ev": "clip_error", "what": what}));
             self.core.sound(&cfg, false);
+            match what {
+                "off" => self.core.say("التسييف مطفي", "Clip saving is off", Mark::Bad),
+                "early" => self.core.say("توّه بادي، انتظر شوي", "Just started, wait a moment", Mark::Bad),
+                _ => self.core.say("ما فيه لعبة شغّالة", "No game is running", Mark::Bad),
+            }
             return;
         };
         let now = self.clock.elapsed().as_secs_f64();
         let (got, parts) = r.sh.buf.lock().unwrap().snapshot(secs as f64, now);
         if parts.is_empty() || got < 0.5 {
             self.core.emit(json!({"ev": "clip_error", "what": "early"}));
+            self.core.sound(&cfg, false);
+            self.core.say("توّه بادي، انتظر شوي", "Just started, wait a moment", Mark::Bad);
             return;
         }
         self.core.sound(&cfg, true);
+        let n = got.round() as u32;
+        let (m, k) = (n / 60, n % 60);
+        self.core.say(&format!("انحفظت اللقطة  {m}:{k:02}"), &format!("Clip saved  {m}:{k:02}"), Mark::Good);
         let name = self.new_name();
         let dir = folder(&cfg);
         let core = self.core.clone();
-        let game = self.game.clone().unwrap_or_default();
         std::thread::spawn(move || {
             let tmp = cache_dir().join(format!("{name}.ts"));
             let ok = (|| -> std::io::Result<()> {
@@ -575,7 +620,7 @@ impl Clipper {
                 f.flush()
             })();
             drop(parts);
-            finish(&core, ok.map_err(|e| e.to_string()), &tmp, &dir, &name, &game, "saved");
+            finish(&core, ok.map_err(|e| e.to_string()), &tmp, &dir, &name, "saved");
         });
     }
 
@@ -586,10 +631,11 @@ impl Clipper {
                 if let Some((f, tmp, _)) = r.sh.rec.lock().unwrap().take() {
                     drop(f);
                     let cfg = self.core.config().clips.clone();
-                    let (dir, name, core, game) = (folder(&cfg), self.new_name(), self.core.clone(), self.game.clone().unwrap_or_default());
+                    let (dir, name, core) = (folder(&cfg), self.new_name(), self.core.clone());
                     let _ = std::fs::create_dir_all(&dir);
                     self.core.sound(&cfg, true);
-                    std::thread::spawn(move || finish(&core, Ok(()), &tmp, &dir, &name, &game, "recorded"));
+                    self.core.say("وقف التسجيل وانحفظ", "Recording saved", Mark::Good);
+                    std::thread::spawn(move || finish(&core, Ok(()), &tmp, &dir, &name, "recorded"));
                 }
             }
             return;
@@ -619,6 +665,7 @@ impl Clipper {
                 let _ = f.write_all(b.unfinished());
                 *rec = Some((f, tmp, Instant::now()));
                 self.core.sound(&cfg, true);
+                self.core.say("بدا التسجيل", "Recording", Mark::Bad);
             }
             Err(e) => {
                 self.recording = false;
@@ -804,7 +851,7 @@ fn report(core: &Arc<Core>, r: Result<String, String>, out: &Path, what: &str) {
         }
     }
 }
-fn finish(core: &Arc<Core>, ok: Result<(), String>, tmp: &Path, dir: &Path, name: &str, _game: &str, how: &str) {
+fn finish(core: &Arc<Core>, ok: Result<(), String>, tmp: &Path, dir: &Path, name: &str, how: &str) {
     let out = free_name(dir, name);
     let r = ok.and_then(|_| {
         let mut c = command_low();

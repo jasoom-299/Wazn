@@ -1,15 +1,16 @@
 //! Joins everything: settings, the audio thread, the program watcher, clips and the window.
 use crate::config::{self, Config};
-use crate::engine::{Live, Msg};
+use crate::engine::{Live, Msg, Try};
+use crate::win::note::{Mark, Note};
 use crate::win::{hotkeys::Hotkeys, proc, sys};
 use crate::{apps, clips, update};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use wazn_dsp::cfg::{flat_bands, Band, EqCfg};
+use wazn_dsp::cfg::{flat_bands, Band, EqCfg, FxCfg};
 
 /// What the window host has to do for us.
 #[derive(Debug, Clone)]
@@ -24,6 +25,10 @@ pub enum Ui {
 
 pub struct Core {
     cfg: Mutex<Arc<Config>>,
+    /// held while somebody reads, changes and stores the settings, so that a shortcut pressed while a
+    /// fader moves cannot undo the fader
+    editing: Mutex<()>,
+    pub board: crate::sounds::Board,
     changed: Mutex<Option<Instant>>,
     pub live: Arc<Live>,
     engine_tx: Mutex<Sender<Msg>>,
@@ -46,7 +51,6 @@ pub struct Core {
     log: Mutex<Vec<String>>,
     stopped: AtomicBool,
     guard_on: AtomicBool,
-    down: AtomicU64,
 }
 
 pub fn presets() -> &'static Value {
@@ -108,6 +112,8 @@ impl Core {
     pub fn new(cfg: Config, live: Arc<Live>, e: Sender<Msg>, a: Sender<apps::Cmd>, c: Sender<clips::Cmd>, u: Sender<update::Cmd>) -> Arc<Core> {
         Arc::new(Core {
             cfg: Mutex::new(Arc::new(cfg)),
+            editing: Mutex::new(()),
+            board: Default::default(),
             changed: Mutex::new(None),
             live,
             engine_tx: Mutex::new(e),
@@ -129,14 +135,13 @@ impl Core {
             log: Mutex::new(vec![]),
             stopped: AtomicBool::new(false),
             guard_on: AtomicBool::new(false),
-            down: AtomicU64::new(0),
         })
     }
     pub fn attach(&self, ui: Box<dyn Fn(Ui) + Send + Sync>) {
         let _ = self.ui.set(ui);
     }
     pub fn set_keys(&self, k: Hotkeys) {
-        k.update(&self.config().hotkeys);
+        k.update(&self.config().all_keys());
         let _ = self.keys.set(k);
     }
     pub fn config(&self) -> Arc<Config> {
@@ -222,6 +227,14 @@ impl Core {
         }
     }
 
+    /// Changes some settings, whoever else is changing others at the same moment.
+    pub fn change(&self, tell_window: bool, f: impl FnOnce(&mut Config)) {
+        let _one = self.editing.lock().unwrap();
+        let mut c = (*self.config()).clone();
+        f(&mut c);
+        self.replace(c, tell_window);
+    }
+
     fn replace(&self, new: Config, tell_window: bool) {
         let old = self.config();
         if *old == new {
@@ -239,15 +252,13 @@ impl Core {
             || old.mic_device != new.mic_device
             || old.game_presets != new.game_presets
             || old.stream.on != new.stream.on
-            || old.channels.iter().zip(&new.channels).any(|(a, b)| a.share != b.share || a.fx.on != b.fx.on || a.name != b.name);
+            || old.channels.iter().zip(&new.channels).any(|(a, b)| a.share != b.share || a.fx.on != b.fx.on || a.name != b.name || a.out != b.out);
         self.apps(if routing { apps::Cmd::Config } else { apps::Cmd::Levels });
         if old.clips != new.clips {
             self.clips(clips::Cmd::Config);
         }
-        if old.hotkeys != new.hotkeys {
-            if let Some(k) = self.keys.get() {
-                k.update(&new.hotkeys);
-            }
+        if old.all_keys() != new.all_keys() {
+            self.keys_on();
         }
         if (old.general.startup, old.general.start_hidden) != (new.general.startup, new.general.start_hidden) {
             sys::set_startup(new.general.startup, new.general.start_hidden);
@@ -263,14 +274,88 @@ impl Core {
         }
     }
 
-    pub fn apply_game_preset(&self, id: &str) {
-        let mut c = (*self.config()).clone();
-        if let Some(eq) = preset_eq(&c, id) {
+    /// Puts a preset on the game channel. Gives back what it put there and what was there before.
+    pub fn apply_game_preset(&self, id: &str, can_fx: bool) -> Option<(FxCfg, FxCfg)> {
+        let mut r = None;
+        self.change(true, |c| {
+            let Some(eq) = preset_eq(c, id) else { return };
+            let Some(g) = c.channels.iter_mut().find(|c| c.id == "game") else { return };
+            let was = g.fx.clone();
+            g.fx.eq = eq;
+            // a preset chosen for a game is meant to be heard
+            g.fx.on |= can_fx;
+            r = Some((g.fx.clone(), was));
+        });
+        r
+    }
+    /// The game is over. Only takes back what the person did not touch in the meantime.
+    pub fn restore_game_fx(&self, put: &FxCfg, was: FxCfg) {
+        self.change(true, |c| {
             if let Some(g) = c.channels.iter_mut().find(|c| c.id == "game") {
-                g.fx.eq = eq;
+                if g.fx.eq == put.eq {
+                    g.fx.eq = was.eq;
+                    if g.fx.on == put.on {
+                        g.fx.on = was.on;
+                    }
+                }
             }
-            self.replace(c, true);
+        });
+    }
+
+    fn keys_on(&self) {
+        if let Some(k) = self.keys.get() {
+            k.update(&self.config().all_keys());
         }
+    }
+    /// The window is gone, and with it everything that only it needed.
+    pub fn window_closed(&self) {
+        self.hwnd.store(0, Relaxed);
+        self.visible.store(false, Relaxed);
+        self.mic_page.store(false, Relaxed);
+        self.live.want_wave.store(false, Relaxed);
+        self.webview.lock().unwrap().clear();
+        self.engine(Msg::Try(Try::End));
+        // it may have closed in the middle of recording a shortcut
+        self.keys_on();
+        self.apps(apps::Cmd::Levels);
+    }
+
+    // ---- short notes over the game ----
+
+    fn note(&self, n: Note) {
+        // our own window in front already shows it
+        let seen = self.visible.load(Relaxed) && proc::look(self.hwnd.load(Relaxed)) == 2;
+        if self.config().general.notes && !seen {
+            crate::win::note::show(n);
+        }
+    }
+    pub fn say(&self, ar: &str, en: &str, mark: Mark) {
+        let c = self.config();
+        self.note(Note { text: if c.lang == "ar" { ar } else { en }.to_string(), rtl: c.lang == "ar", mark, bar: None });
+    }
+    pub fn note_game(&self, preset: &str) {
+        let c = self.config();
+        let k = if c.lang == "ar" { "ar" } else { "en" };
+        let own = c.presets.iter().find(|p| p.id == preset).map(|p| p.name.clone());
+        let name = own.or_else(|| presets()["eq"].as_array()?.iter().find(|p| p["id"] == preset)?[k].as_str().map(String::from)).unwrap_or_default();
+        self.say(&format!("وزنية {name}"), &format!("Preset: {name}"), Mark::Info);
+    }
+    fn channel_name(c: &Config, id: &str) -> String {
+        let own = c.channel(id).map(|c| c.name.clone()).unwrap_or_default();
+        if !own.is_empty() {
+            return own;
+        }
+        match (id, c.lang == "ar") {
+            ("game", true) => "اللعبة",
+            ("game", _) => "Game",
+            ("chat", true) => "الشات",
+            ("chat", _) => "Chat",
+            ("media", true) => "الميديا",
+            ("media", _) => "Media",
+            (_, true) => "ثانوي",
+            _ => "Other",
+        }
+        .to_string()
     }
 
     pub fn hotkeys_busy(&self, b: Vec<String>) {
@@ -280,31 +365,76 @@ impl Core {
 
     /// A shortcut or a tray item.
     pub fn action(&self, a: &str) {
-        let mut c = (*self.config()).clone();
         let toggle = |on: bool| sys::chime(if on { sys::Chime::On } else { sys::Chime::Off });
         match a {
-            "save" => return self.clips(clips::Cmd::Save(c.clips.secs)),
-            "save_short" => return self.clips(clips::Cmd::Save(c.clips.secs_short)),
+            "save" => return self.clips(clips::Cmd::Save(self.config().clips.secs)),
+            "save_short" => return self.clips(clips::Cmd::Save(self.config().clips.secs_short)),
             "record" => return self.clips(clips::Cmd::Record),
             "show" => return self.ui(Ui::Show),
+            "stop_sounds" => return self.engine(Msg::Stop(None)),
             "mute" => {
-                c.mic.mute = !c.mic.mute;
-                toggle(!c.mic.mute);
+                self.change(true, |c| c.mic.mute = !c.mic.mute);
+                let off = self.config().mic.mute;
+                toggle(!off);
+                self.say(if off { "المايك مكتوم" } else { "المايك شغّال" }, if off { "Microphone muted" } else { "Microphone on" }, if off { Mark::Bad } else { Mark::Good });
             }
             "monitor" => {
-                c.monitor.on = !c.monitor.on;
-                toggle(c.monitor.on);
+                self.change(true, |c| c.monitor.on = !c.monitor.on);
+                let on = self.config().monitor.on;
+                toggle(on);
+                self.say(if on { "تسمع نفسك" } else { "ما تسمع نفسك" }, if on { "You hear yourself" } else { "You no longer hear yourself" }, if on { Mark::Good } else { Mark::Info });
             }
             "share_game" | "share_media" => {
                 let id = &a[6..];
-                if let Some(ch) = c.channels.iter_mut().find(|c| c.id == id) {
-                    ch.share = !ch.share;
-                    toggle(ch.share);
+                self.change(true, |c| {
+                    let on = c.stream.on && c.channel(id).map(|c| c.share).unwrap_or(false);
+                    if let Some(ch) = c.channels.iter_mut().find(|c| c.id == id) {
+                        ch.share = !on;
+                    }
+                    // sharing one channel means stream mode, exactly as the switch in the window does
+                    c.stream.on |= !on;
+                });
+                let c = self.config();
+                let (on, n) = (c.channel(id).map(|c| c.share).unwrap_or(false), Self::channel_name(&c, id));
+                toggle(on);
+                if on {
+                    self.say(&format!("ربعك يسمعون {n}"), &format!("Friends hear {n}"), Mark::Good);
+                } else {
+                    self.say(&format!("ربعك ما يسمعون {n}"), &format!("Friends no longer hear {n}"), Mark::Info);
                 }
             }
-            _ => return,
+            "game_up" | "game_down" | "chat_up" | "chat_down" | "media_up" | "media_down" => {
+                let (id, way) = a.split_once('_').unwrap_or((a, ""));
+                let d = if way == "up" { 0.05 } else { -0.05 };
+                self.change(true, |c| {
+                    if let Some(ch) = c.channels.iter_mut().find(|c| c.id == id) {
+                        ch.vol = ((ch.vol + d) * 20.0).round().clamp(0.0, 20.0) / 20.0;
+                        ch.mute &= d < 0.0;
+                    }
+                });
+                let c = self.config();
+                let v = c.channel(id).map(|c| c.vol).unwrap_or(1.0);
+                self.note(Note { text: Self::channel_name(&c, id), rtl: c.lang == "ar", mark: Mark::Info, bar: Some(v) });
+            }
+            a => {
+                if let Some(id) = a.strip_prefix("sound:") {
+                    self.play(id);
+                }
+            }
         }
-        self.replace(c, true);
+    }
+
+    /// Presses a button of the sound board; pressed while it plays, the sound stops.
+    pub fn play(&self, id: &str) {
+        if self.live.playing.lock().unwrap().iter().any(|p| p == id) {
+            return self.engine(Msg::Stop(Some(id.into())));
+        }
+        let c = self.config();
+        let Some(s) = c.board.list.iter().find(|s| s.id == id) else { return };
+        match self.board.load(id) {
+            Some(pcm) => self.engine(Msg::Play { id: id.into(), pcm, friends: s.vol * c.board.friends, me: s.vol * c.board.me }),
+            None => self.emit(json!({"ev": "toast", "text": "sound_gone"})),
+        }
     }
 
     // ---- window ----
@@ -343,17 +473,68 @@ impl Core {
             }
             "update" => self.update(update::Cmd::Install),
             "update_ask" => self.update(update::Cmd::Ask),
-            "set" => match config::set_path(&self.config(), &s("path"), m["value"].clone()) {
-                Ok(c) => self.replace(c, false),
-                Err(e) => {
-                    self.log(format!("set {}: {e}", s("path")));
-                    self.emit(json!({"ev": "config", "config": *self.config()}));
+            "set" => {
+                let _one = self.editing.lock().unwrap();
+                match config::set_path(&self.config(), &s("path"), m["value"].clone()) {
+                    Ok(c) => self.replace(c, false),
+                    Err(e) => {
+                        self.log(format!("set {}: {e}", s("path")));
+                        self.emit(json!({"ev": "config", "config": *self.config()}));
+                    }
                 }
+            }
+            "try" => self.engine(Msg::Try(match s("do").as_str() {
+                "record" => Try::Record,
+                "before" => Try::Play(false),
+                "after" => Try::Play(true),
+                "pause" => Try::Pause,
+                _ => Try::End,
+            })),
+            "sound_play" => self.play(&s("id")),
+            "sound_stop" => self.engine(Msg::Stop(None)),
+            "sound_add" => {
+                let me = self.clone();
+                std::thread::spawn(move || {
+                    let files = sys::pick_sounds();
+                    if files.is_empty() {
+                        return;
+                    }
+                    me.emit(json!({"ev": "toast", "text": "working"}));
+                    let mut bad = 0;
+                    for f in &files {
+                        match crate::sounds::add(std::path::Path::new(f)) {
+                            Ok(s) => me.change(true, |c| {
+                                if c.board.list.len() < 60 {
+                                    c.board.list.push(s);
+                                }
+                            }),
+                            Err(e) => {
+                                bad += 1;
+                                me.log(format!("sound {f}: {e}"));
+                            }
+                        }
+                    }
+                    me.emit(json!({"ev": "toast", "text": if bad == 0 { "sound_added" } else { "sound_bad" }}));
+                });
+            }
+            #[cfg(feature = "dev")]
+            "sound_add_file" => match crate::sounds::add(std::path::Path::new(&s("path"))) {
+                Ok(x) => self.change(true, |c| c.board.list.push(x)),
+                Err(e) => println!("sound_add_file: {e}"),
             },
+            "sound_delete" => {
+                let id = s("id");
+                self.engine(Msg::Stop(Some(id.clone())));
+                self.change(true, |c| c.board.list.retain(|s| s.id != id));
+                self.board.remove(&id);
+            }
             "master" => self.apps(apps::Cmd::Master { vol: m["vol"].as_f64().map(|v| v as f32), mute: m["mute"].as_bool() }),
             "app" => self.apps(apps::Cmd::App { exe: s("exe"), vol: m["vol"].as_f64().map(|v| v as f32), mute: m["mute"].as_bool() }),
             "page" => {
                 let mic = s("name") == "mic";
+                if !mic {
+                    self.engine(Msg::Try(Try::End));
+                }
                 self.mic_page.store(mic, Relaxed);
                 self.live.want_wave.store(mic, Relaxed);
                 self.apps(apps::Cmd::Levels);
@@ -367,10 +548,13 @@ impl Core {
                 self.emit(json!({"ev": "toast", "text": "routing_reset"}));
             }
             "reset_all" => {
-                let mut c = Config::default();
-                c.lang = self.config().lang.clone();
-                c.welcomed = true;
-                self.replace(c, true);
+                self.change(true, |c| {
+                    let old = std::mem::take(c);
+                    c.lang = old.lang;
+                    c.welcomed = true;
+                    c.window = old.window;
+                    c.general.seen = old.general.seen;
+                });
             }
             "keys_pause" => {
                 if let Some(k) = self.keys.get() {
@@ -378,9 +562,7 @@ impl Core {
                 }
             }
             "keys_resume" => {
-                if let Some(k) = self.keys.get() {
-                    k.update(&self.config().hotkeys);
-                }
+                self.keys_on();
             }
             "open" => {
                 // fixed places only; the window can never ask for an arbitrary address
@@ -446,9 +628,7 @@ impl Core {
                 let me = self.clone();
                 std::thread::spawn(move || {
                     if let Some(f) = sys::pick_folder() {
-                        let mut c = (*me.config()).clone();
-                        c.clips.folder = f;
-                        me.replace(c, true);
+                        me.change(true, |c| c.clips.folder = f);
                         me.clips(clips::Cmd::List);
                     }
                 });
@@ -469,9 +649,15 @@ impl Core {
                         match std::fs::read(f).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok()) {
                             Some(mut c) => {
                                 c.sanitize();
-                                let mut c = upgrade(c);
-                                c.welcomed = true;
-                                me.replace(c, true);
+                                let new = upgrade(c);
+                                me.change(true, |c| {
+                                    let old = std::mem::replace(c, new);
+                                    c.welcomed = true;
+                                    // the place of the window and the sounds belong to this computer
+                                    c.window = old.window;
+                                    c.board = old.board;
+                                    c.general.seen = old.general.seen;
+                                });
                                 me.emit(json!({"ev": "toast", "text": "imported"}));
                             }
                             None => me.emit(json!({"ev": "toast", "text": "import_failed"})),
@@ -515,14 +701,14 @@ impl Core {
         if self.stopped.swap(true, Relaxed) {
             return;
         }
-        self.down.store(1, Relaxed);
-        let _ = config::save(&self.config());
         let (tx, rx) = std::sync::mpsc::channel();
         self.apps(apps::Cmd::Quit(tx.clone()));
         self.clips(clips::Cmd::Quit(tx));
         for _ in 0..2 {
             let _ = rx.recv_timeout(Duration::from_millis(2500));
         }
+        // last, because leaving takes back what a game's preset had changed
+        let _ = config::save(&self.config());
         self.engine(Msg::Quit);
     }
 }

@@ -37,6 +37,7 @@ mod tests {
         assert_eq!(channel("PalWorld-Win64-Shipping.exe", r"D:\x\PalWorld-Win64-Shipping.exe"), "game");
         assert_eq!(channel("hades2.exe", r"D:\SteamLibrary\steamapps\common\Hades II\hades2.exe"), "game");
         assert_eq!(channel("wallpaper64.exe", r"D:\SteamLibrary\steamapps\common\wallpaper_engine\wallpaper64.exe"), "aux");
+        assert_eq!(channel("#system", ""), "aux");
         assert_eq!(channel("notepad.exe", r"C:\Windows\notepad.exe"), "aux");
     }
 }

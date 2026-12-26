@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wazn_dsp::cfg::FxCfg;
 use windows::Win32::Media::Audio::{eCapture, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator};
 
 pub enum Cmd {
@@ -62,9 +63,11 @@ pub struct Watcher {
     /// Loudness each program has of its own, as set in the Windows mixer. Our faders multiply it, so
     /// starting Wazn changes nothing by itself. Saved to disk, so a crash cannot lose it.
     original: BTreeMap<String, (f32, bool)>,
-    /// programs parked on the silent output
+    /// programs we sent to another output: name -> device. The silent one for effects, or the
+    /// headphones chosen in Wazn when they are not the Windows default.
     parked: BTreeMap<String, String>,
-    parked_pids: HashMap<u32, String>,
+    /// process -> (name, true when it plays into the silent output)
+    parked_pids: HashMap<u32, (String, bool)>,
     captures: HashMap<u32, usize>,
     failed: HashMap<u32, (Instant, u32)>,
     levels: HashMap<u32, f32>,
@@ -76,7 +79,14 @@ pub struct Watcher {
     last_state: serde_json::Value,
     pub game: Option<String>,
     preset_for: String,
+    /// what a game's own preset replaced: (what we put in, what was there before)
+    before: Option<(FxCfg, FxCfg)>,
+    last_trial: serde_json::Value,
 }
+
+/// Windows' own beeps and notifications. They have no program of their own.
+pub const SYSTEM: &str = "#system";
+const SYSTEM_PID: u32 = u32::MAX;
 
 fn state_file() -> std::path::PathBuf {
     crate::config::data_dir().join("restore.json")
@@ -146,6 +156,8 @@ impl Watcher {
             last_state: json!(null),
             game: None,
             preset_for: String::new(),
+            before: None,
+            last_trial: json!(null),
         })
     }
 
@@ -227,6 +239,7 @@ impl Watcher {
     }
 
     fn quit(mut self, tx: std::sync::mpsc::Sender<()>) {
+        self.undo_game_preset();
         let cfg = self.core.config();
         self.release_all();
         if cfg.general.restore_volumes {
@@ -259,7 +272,7 @@ impl Watcher {
                 let _ = p.set(*pid, None);
             }
         }
-        for exe in self.parked_pids.values() {
+        for (exe, _) in self.parked_pids.values() {
             self.parked.remove(exe);
         }
         self.parked_pids.clear();
@@ -289,11 +302,18 @@ impl Watcher {
     fn parking<'a>(&'a self, cfg: &Config) -> Option<&'a Dev> {
         let vo = self.voice_out(cfg).map(|d| d.id.clone());
         let hp = self.headphones(cfg).map(|d| d.id.clone());
-        let free = |d: &&Dev| Some(&d.id) != vo.as_ref() && Some(&d.id) != hp.as_ref() && !d.default;
+        let used = |d: &Dev| cfg.channels.iter().any(|c| c.out == d.id);
+        let free = |d: &&Dev| Some(&d.id) != vo.as_ref() && Some(&d.id) != hp.as_ref() && !d.default && !used(d);
         if !cfg.parking.is_empty() {
             return self.outs.iter().filter(free).find(|d| d.id == cfg.parking);
         }
         self.outs.iter().filter(free).filter_map(|d| parking_rank(&d.name).map(|r| (r, d))).min_by_key(|x| x.0).map(|x| x.1)
+    }
+
+    /// Where a channel is heard: its own output if it has one, otherwise the headphones.
+    fn ear<'a>(&'a self, cfg: &Config, i: usize) -> Option<&'a Dev> {
+        let own = &cfg.channels[i].out;
+        self.outs.iter().find(|d| !own.is_empty() && d.id == *own).or_else(|| self.headphones(cfg))
     }
 
     fn refresh(&mut self) {
@@ -311,10 +331,14 @@ impl Watcher {
         let mut list = vec![];
         let sessions = audio::sessions(&self.en);
         let live: HashSet<u32> = sessions.iter().map(|s| s.pid).collect();
-        self.known.retain(|p, _| live.contains(p));
+        self.known.retain(|p, _| live.contains(p) || *p == SYSTEM_PID);
         self.failed.retain(|p, _| live.contains(p));
-        for s in sessions {
-            if s.pid == me || s.pid == 0 || s.system {
+        for mut s in sessions {
+            if s.system {
+                s.pid = SYSTEM_PID;
+                self.known.entry(SYSTEM_PID).or_insert_with(|| Known { exe: SYSTEM.into(), path: String::new(), name: SYSTEM.into(), icon: None });
+            }
+            if s.pid == me || s.pid == 0 {
                 continue;
             }
             if !self.known.contains_key(&s.pid) {
@@ -360,7 +384,7 @@ impl Watcher {
     fn track_game(&mut self, cfg: &Config) {
         let (fg, full) = proc::foreground();
         let mut game = None;
-        for (s, exe, idx) in &self.sess {
+        for (s, exe, idx) in self.sess.iter().filter(|s| s.0.pid != SYSTEM_PID) {
             if cfg.channels.get(*idx).map(|c| c.id == "game").unwrap_or(false) {
                 game = Some((exe.clone(), s.pid));
                 if s.pid == fg {
@@ -380,10 +404,20 @@ impl Watcher {
         self.game = game.map(|(e, p)| self.known.get(&p).map(|k| k.name.clone()).unwrap_or_else(|| e.trim_end_matches(".exe").to_string()));
         if exe != self.preset_for {
             self.preset_for = exe.clone();
+            // the last game is over: its preset goes with it
+            self.undo_game_preset();
             if let Some(p) = cfg.game_presets.get(&exe) {
-                self.core.emit(json!({"ev": "game_preset", "preset": p, "exe": exe}));
-                self.core.apply_game_preset(p);
+                self.before = self.core.apply_game_preset(p, self.parking(cfg).is_some());
+                if self.before.is_some() {
+                    self.core.emit(json!({"ev": "game_preset", "preset": p, "exe": exe}));
+                    self.core.note_game(p);
+                }
             }
+        }
+    }
+    fn undo_game_preset(&mut self) {
+        if let Some((put, was)) = self.before.take() {
+            self.core.restore_game_fx(&put, was);
         }
     }
 
@@ -392,27 +426,37 @@ impl Watcher {
     }
 
     fn route(&mut self, cfg: &Config) {
-        let Some(pol) = &self.policy else { return };
+        if self.policy.is_none() {
+            return;
+        }
         let park = self.parking(cfg).map(|d| d.id.clone());
+        // for each channel: the output its programs must play into, None = the Windows default
+        let goal: Vec<Option<(String, bool)>> = (0..cfg.channels.len())
+            .map(|i| match &park {
+                Some(p) if self.fx_live(cfg, i) => Some((p.clone(), true)),
+                // only what the person chose; without a choice programs follow Windows
+                _ if cfg.headphones.is_empty() && cfg.channels[i].out.is_empty() => None,
+                _ => self.ear(cfg, i).filter(|d| !d.default && !is_cable_input(&d.name)).map(|d| (d.id.clone(), false)),
+            })
+            .collect();
+        let Some(pol) = &self.policy else { return };
         let mut changed = false;
-        let mut now: HashMap<u32, String> = HashMap::new();
-        for (s, exe, idx) in &self.sess {
-            let want = *idx < cfg.channels.len() && self.fx_live(cfg, *idx);
-            if want {
-                let park = park.clone().unwrap();
-                if self.parked_pids.get(&s.pid) != Some(exe) || self.parked.get(exe) != Some(&park) {
-                    if pol.set(s.pid, Some(&park)).is_err() {
+        let mut now: HashMap<u32, (String, bool)> = HashMap::new();
+        for (s, exe, idx) in self.sess.iter().filter(|s| s.0.pid != SYSTEM_PID) {
+            if let Some((dev, fx)) = goal.get(*idx).cloned().flatten() {
+                if self.parked_pids.get(&s.pid).map(|p| &p.0) != Some(exe) || self.parked.get(exe) != Some(&dev) {
+                    if pol.set(s.pid, Some(&dev)).is_err() {
                         continue;
                     }
-                    self.parked.insert(exe.clone(), park);
+                    self.parked.insert(exe.clone(), dev);
                     changed = true;
                 }
-                now.insert(s.pid, exe.clone());
+                now.insert(s.pid, (exe.clone(), fx));
             } else if self.parked_pids.contains_key(&s.pid) || self.parked.contains_key(exe) {
                 // also covers programs left behind by an earlier crash
                 let _ = pol.set(s.pid, None);
                 changed = true;
-                let still = now.values().any(|e| e == exe);
+                let still = now.values().any(|e| e.0 == *exe);
                 if !still {
                     self.parked.remove(exe);
                 }
@@ -431,7 +475,7 @@ impl Watcher {
         let mut new_original = false;
         for (s, exe, idx) in &self.sess {
             let Some(c) = cfg.channels.get(*idx) else { continue };
-            let fx = self.parked_pids.contains_key(&s.pid);
+            let fx = self.parked_pids.get(&s.pid).map(|p| p.1).unwrap_or(false);
             let own = cfg.own_gain(&c.id);
             unsafe {
                 let cur = s.vol.GetMasterVolume().unwrap_or(1.0);
@@ -514,7 +558,9 @@ impl Watcher {
             chans: (0..CHANNELS)
                 .map(|i| {
                     let c = &cfg.channels[i];
-                    ChanParams { own: cfg.own_gain(&c.id), share: c.share, share_vol: c.share_vol, fx: c.fx.clone(), fx_live: self.fx_live(&cfg, i) }
+                    let fx_live = self.fx_live(&cfg, i);
+                    let out = (fx_live && !c.out.is_empty()).then(|| self.ear(&cfg, i).map(|d| d.id.clone())).flatten();
+                    ChanParams { own: cfg.own_gain(&c.id), share: c.share, share_vol: c.share_vol, fx: c.fx.clone(), fx_live, out }
                 })
                 .collect(),
             share_on: cfg.stream.on && voice.is_some(),
@@ -532,7 +578,7 @@ impl Watcher {
         let voice = cfg.voice_on && self.voice_out(cfg).is_some();
         let mut want: HashMap<u32, usize> = HashMap::new();
         for (s, _, idx) in &self.sess {
-            if *idx >= CHANNELS {
+            if *idx >= CHANNELS || s.pid == SYSTEM_PID {
                 continue;
             }
             let share = voice && cfg.stream.on && cfg.channels[*idx].share;
@@ -567,6 +613,8 @@ impl Watcher {
                 want.remove(h);
             }
         }
+        // a program whose sound is no longer needed is no longer a problem to report
+        self.failed.retain(|p, _| want.contains_key(p));
         let gone: Vec<u32> = self.captures.keys().filter(|p| !want.contains_key(p)).copied().collect();
         for pid in gone {
             self.captures.remove(&pid);
@@ -686,6 +734,20 @@ impl Watcher {
             if let Some(s) = self.core.spectrum() {
                 m["s"] = json!(s);
             }
+        }
+        // --- the sound board and the microphone trial ---
+        let playing = l.playing.lock().unwrap().clone();
+        if !playing.is_empty() {
+            m["pl"] = json!(playing);
+        }
+        let tr = l.trial.load(Relaxed);
+        if tr > 0 {
+            m["ta"] = json!(round(get(&l.trial_at), 100.0));
+        }
+        let state = json!({"ev": "trial", "state": tr, "voice": get(&l.trial_voice).round(), "room": get(&l.trial_room).round(), "peak": get(&l.trial_peak).round()});
+        if state != self.last_trial {
+            self.core.emit(state.clone());
+            self.last_trial = state;
         }
         let text = m.to_string();
         self.still = if text == self.last_meters { self.still + 1 } else { 0 };

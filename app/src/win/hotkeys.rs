@@ -144,7 +144,12 @@ pub fn spawn(core: Arc<Core>) -> Hotkeys {
                             if keys.is_empty() {
                                 continue;
                             }
-                            let ok = parse(keys).map(|(m, k)| RegisterHotKey(Some(h), ids.len() as i32 + 1, m | MOD_NOREPEAT, k).is_ok()).unwrap_or(false);
+                            let ok = parse(keys).map(|(m, k)| {
+                                // a volume key may be held down, everything else counts once
+                                let held = action.ends_with("_up") || action.ends_with("_down");
+                                let m = if held { m } else { m | MOD_NOREPEAT };
+                                RegisterHotKey(Some(h), ids.len() as i32 + 1, m, k).is_ok()
+                            }).unwrap_or(false);
                             if ok {
                                 ids.push(action.clone());
                             } else {

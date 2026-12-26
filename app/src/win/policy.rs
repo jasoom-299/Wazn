@@ -43,7 +43,7 @@ impl Policy {
     pub fn set(&self, pid: u32, device: Option<&str>) -> Result<()> {
         #[cfg(feature = "dev")]
         if self.0.is_null() {
-            super::fake::park(pid, device.is_some());
+            super::fake::park(pid, device);
             return Ok(());
         }
         unsafe {

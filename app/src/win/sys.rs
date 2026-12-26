@@ -150,6 +150,20 @@ pub fn pick_file(save: bool) -> Option<String> {
     })
 }
 
+/// One or more sounds for the sound board. Videos are welcome too, their sound is used.
+pub fn pick_sounds() -> Vec<String> {
+    dialog(|| unsafe {
+        let f = [COMDLG_FILTERSPEC { pszName: w!("Audio"), pszSpec: w!("*.mp3;*.wav;*.ogg;*.opus;*.oga;*.flac;*.m4a;*.aac;*.wma;*.aif;*.aiff;*.mp4;*.mov;*.mkv;*.webm") }];
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
+        d.SetFileTypes(&f)?;
+        d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
+        d.Show(None)?;
+        let r = d.GetResults()?;
+        (0..r.GetCount()?.min(60)).map(|i| item_path(&r.GetItemAt(i)?)).collect::<Result<Vec<_>>>()
+    })
+    .unwrap_or_default()
+}
+
 /// Child programs end together with us, even after a crash.
 pub fn die_with_us(c: &std::process::Child) {
     use std::sync::OnceLock;

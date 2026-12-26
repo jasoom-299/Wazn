@@ -15,11 +15,13 @@ pub struct Channel {
     /// friends hear this channel through your microphone
     pub share: bool,
     pub share_vol: f32,
+    /// the output device of this channel. Empty = the headphones chosen for everything.
+    pub out: String,
     pub fx: FxCfg,
 }
 impl Default for Channel {
     fn default() -> Self {
-        Channel { id: String::new(), name: String::new(), vol: 1.0, mute: false, share: false, share_vol: 0.6, fx: FxCfg::default() }
+        Channel { id: String::new(), name: String::new(), vol: 1.0, mute: false, share: false, share_vol: 0.6, out: String::new(), fx: FxCfg::default() }
     }
 }
 fn chan(id: &str) -> Channel {
@@ -152,11 +154,54 @@ pub struct General {
     pub restore_volumes: bool,
     pub meters: bool,
     pub theme: String,
+    /// a small note over the game when a shortcut did something
+    pub notes: bool,
+    /// the version whose news were shown
+    pub seen: String,
 }
 impl Default for General {
     fn default() -> Self {
-        General { startup: false, start_hidden: true, close_to_tray: true, restore_volumes: true, meters: true, theme: "auto".into() }
+        General { startup: false, start_hidden: true, close_to_tray: true, restore_volumes: true, meters: true, theme: "auto".into(), notes: true, seen: String::new() }
     }
+}
+
+/// One button of the sound board. The sound itself is a file in the data folder, named after the id.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Sound {
+    pub id: String,
+    pub name: String,
+    pub vol: f32,
+    pub key: String,
+    pub secs: f32,
+}
+impl Default for Sound {
+    fn default() -> Self {
+        Sound { id: String::new(), name: String::new(), vol: 1.0, key: String::new(), secs: 0.0 }
+    }
+}
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Board {
+    /// loudness for friends and for yourself
+    pub friends: f32,
+    pub me: f32,
+    pub list: Vec<Sound>,
+}
+impl Default for Board {
+    fn default() -> Self {
+        Board { friends: 0.7, me: 0.5, list: vec![] }
+    }
+}
+/// Where the window was, in real pixels.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub max: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -183,13 +228,15 @@ pub struct Config {
     /// exe name -> equaliser preset for the game channel
     pub game_presets: BTreeMap<String, String>,
     pub presets: Vec<Preset>,
+    pub board: Board,
+    pub window: Place,
     pub clips: Clips,
     pub hotkeys: BTreeMap<String, String>,
     pub general: General,
 }
 impl Default for Config {
     fn default() -> Self {
-        let hk = [("save", "Alt+F8"), ("save_short", "Alt+F7"), ("record", "Alt+F6"), ("mute", "Alt+F2"), ("share_game", "Alt+F3"), ("share_media", "Alt+F4x"), ("monitor", ""), ("show", "")];
+        let hk = [("save", "Alt+F8"), ("save_short", "Alt+F7"), ("record", "Alt+F6"), ("mute", "Alt+F2"), ("share_game", "Alt+F3"), ("share_media", "Alt+F4x"), ("monitor", ""), ("show", ""), ("game_up", ""), ("game_down", ""), ("chat_up", ""), ("chat_down", ""), ("media_up", ""), ("media_down", ""), ("stop_sounds", "")];
         Config {
             version: 2,
             lang: "ar".into(),
@@ -207,6 +254,8 @@ impl Default for Config {
             apps: BTreeMap::new(),
             game_presets: BTreeMap::new(),
             presets: Vec::new(),
+            board: Board::default(),
+            window: Place::default(),
             clips: Clips::default(),
             // Alt+F4 closes windows, so media sharing has no default key
             hotkeys: hk.iter().map(|(a, k)| (a.to_string(), if k.ends_with('x') { String::new() } else { k.to_string() })).collect(),
@@ -229,10 +278,24 @@ impl Config {
         for (k, v) in Config::default().hotkeys {
             self.hotkeys.entry(k).or_insert(v);
         }
+        self.board.friends = self.board.friends.clamp(0.0, 1.0);
+        self.board.me = self.board.me.clamp(0.0, 1.0);
+        self.board.list.truncate(60);
+        for s in self.board.list.iter_mut() {
+            s.vol = s.vol.clamp(0.0, 1.5);
+        }
         self.clips.secs = self.clips.secs.clamp(5, 1200);
         self.clips.secs_short = self.clips.secs_short.clamp(5, self.clips.secs);
         self.clips.fps = self.clips.fps.clamp(15, 240);
         self.chatmix = self.chatmix.clamp(-100.0, 100.0);
+    }
+    /// Every shortcut in use: the fixed ones and one per sound.
+    pub fn all_keys(&self) -> BTreeMap<String, String> {
+        let mut m = self.hotkeys.clone();
+        for s in self.board.list.iter().filter(|s| !s.key.is_empty()) {
+            m.insert(format!("sound:{}", s.id), s.key.clone());
+        }
+        m
     }
     pub fn channel(&self, id: &str) -> Option<&Channel> {
         self.channels.iter().find(|c| c.id == id)

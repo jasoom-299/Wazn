@@ -160,6 +160,16 @@ pub fn foreground() -> (u32, bool) {
     }
 }
 
+/// The part of the screen at this point that the taskbar leaves free, and whether it is the main one.
+pub fn work_area(x: i32, y: i32) -> Option<(i32, i32, i32, i32, bool)> {
+    unsafe {
+        let m = MonitorFromPoint(POINT { x: x + 1, y: y + 1 }, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let r = GetMonitorInfoW(m, &mut mi).as_bool().then_some(mi.rcWork)?;
+        Some((r.left, r.top, r.right - r.left, r.bottom - r.top, mi.dwFlags & 1 != 0))
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize, PartialEq)]
 pub struct Screen {
     pub adapter: u32,

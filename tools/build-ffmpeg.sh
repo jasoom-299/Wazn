@@ -34,10 +34,10 @@ mkdir -p ffb && cd ffb
  --enable-indev=gdigrab,lavfi \
  --enable-filter=ddagrab,scale_d3d11,vpp_qsv,hwdownload,hwupload,hwmap,format,scale,fps,aresample,aformat,pan,amix,volume,null,anull,testsrc2,sine,trim,atrim,setpts,asetpts,color,anullsrc,split,asplit,concat,thumbnail,crop,pad,loudnorm,afade,fade,channelsplit,amerge \
  --enable-encoder=h264_nvenc,hevc_nvenc,av1_nvenc,h264_amf,hevc_amf,av1_amf,h264_qsv,hevc_qsv,av1_qsv,h264_mf,hevc_mf,libx264,aac,mjpeg,png,wrapped_avframe,pcm_s16le,pcm_f32le,rawvideo \
- --enable-decoder=h264,hevc,aac,pcm_f32le,pcm_s16le,mjpeg,png,rawvideo,bmp,wrapped_avframe \
+ --enable-decoder=h264,hevc,aac,mp3float,vorbis,opus,flac,alac,wmav2,wmav1,pcm_f32le,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_u8,adpcm_ms,adpcm_ima_wav,mjpeg,png,rawvideo,bmp,wrapped_avframe \
  --enable-muxer=mpegts,mp4,mov,matroska,image2,null,wav,rawvideo,pcm_f32le \
- --enable-demuxer=mpegts,mov,matroska,pcm_f32le,pcm_s16le,wav,concat,image2 \
- --enable-parser=h264,hevc,aac,mjpeg,png --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,dump_extra,null,h264_metadata,hevc_metadata \
+ --enable-demuxer=mpegts,mov,matroska,mp3,ogg,flac,aac,asf,aiff,pcm_f32le,pcm_s16le,wav,concat,image2 \
+ --enable-parser=h264,hevc,aac,aac_latm,mpegaudio,vorbis,opus,flac,mjpeg,png --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,dump_extra,null,h264_metadata,hevc_metadata \
  --enable-protocol=file,pipe --extra-cflags="-I$P/include" --extra-ldflags="-L$P/lib -static -static-libgcc -static-libstdc++" --extra-libs="-lstdc++" > /tmp/ffconf.log 2>&1 || { tail -20 /tmp/ffconf.log; exit 1; }
 make -j2 ffmpeg.exe > /tmp/ffmake.log 2>&1 || { tail -20 /tmp/ffmake.log; exit 1; }
 ls -la ffmpeg.exe

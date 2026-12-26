@@ -13,8 +13,11 @@
 ## وش يسوي
 
 - **المكسر:** قنوات للعبة والشات والميديا وقناة ثانوية. تسحب البرامج بينها، ولكل برنامج صوته.
+- **السماعة:** تبدّلها من المكسر على طول، وتقدر تطلّع كل قناة على جهاز بروحها.
 - **ربعي يسمعون:** تختار أي قناة توصل لربعك مع صوتك، بفيدر ثاني ما يغيّر الصوت عندك. وصوتها ينزل عندهم وأنت تتكلم.
-- **المايك:** عزل صوت بالذكاء الاصطناعي بمستويين، وتقليل ضجيج الخلفية والضربات، وبوابة ضجيج، وكمبريسر، وإيكولايزر، ووزنيات جاهزة وتحفظ وزنياتك.
+- **المايك:** عزل صوت بالذكاء الاصطناعي بمستويين، وتقليل ضجيج الخلفية والضربات، وبوابة ضجيج، وكمبريسر، وإيكولايزر، ووزنيات جاهزة وتحفظ وزنياتك. وتقدر تجرّب مايكك: تسجّل وتسمع نفسك قبل وبعد، ويضبط لك قوته.
+- **الأصوات:** لوحة أصوات توصل لربعك من المايك، ولكل صوت اختصار.
+- **إشعار فوق اللعبة:** يبيّن لك إن المايك انكتم أو اللقطة انحفظت بدون ما تطلع من اللعبة.
 - **اللقطات:** يحتفظ بآخر الوقت في الذاكرة ويسيّفه لما تضغط `Alt+F8`. تختار المدة والجودة والفريمات والمكان.
 - **مؤثرات القنوات:** إيكولايزر وصوت ذكي وصوت محيطي، ووزنيات جاهزة لأشهر الألعاب.
 - **التحديث:** لما تفتح البرنامج وفيه نسخة أجدد، يطلب منك تحدّث، وبضغطة وحدة ينزّلها ويثبّتها.
@@ -50,8 +53,11 @@ A sound mixer for Windows with a microphone studio and a clip saver. Free, in Ar
 > **Beta.** Tested in a Windows emulator, not yet enough on real computers. If something fails, please open an [issue](../../issues) with your Windows version and graphics card, and attach `log.txt` (Settings, "Problem log").
 
 - **Mixer:** game, chat, media and other. Drag programs between channels; each program also has its own volume.
+- **Headphones:** switch them right from the mixer, or send a channel to its own device.
 - **Friends hear:** choose which channels reach your friends along with your voice, on a second fader that never changes what you hear. It can drop while you talk.
-- **Microphone:** two levels of AI voice isolation, background and impact noise reduction, noise gate, compressor, equaliser and presets.
+- **Microphone:** two levels of AI voice isolation, background and impact noise reduction, noise gate, compressor, equaliser and presets. A trial records you and plays it back before and after, and can set your level.
+- **Sounds:** a sound board that friends hear through your microphone, with a shortcut for each sound.
+- **Note over the game:** shows that you are muted or that a clip was saved, without leaving the game.
 - **Clips:** keeps the last moments in memory and saves them with `Alt+F8`.
 - **Channel effects:** equaliser, smart volume, spatial sound, and presets for popular games.
 - **Updates:** when a newer version is out, Wazn asks for it as you open it and installs it with one click.

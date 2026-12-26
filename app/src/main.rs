@@ -7,6 +7,7 @@ mod config;
 mod core;
 mod engine;
 mod host;
+mod sounds;
 mod spectrum;
 mod update;
 mod web;

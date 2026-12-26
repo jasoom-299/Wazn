@@ -49,6 +49,16 @@ w_title:"حيّاك في وزن",w_sub:"ثلاث خطوات وتخلص.",w1:"ا�
 w3:"في الدسكورد",w3h:"من Voice & Video: خل Input Device على «{x}»، وطفّ Noise Suppression وEcho Cancellation وAutomatic Gain Control. إذا خليت عزل الدسكورد شغّال بيمسح صوت اللعبة عن ربعك.",w_go:"يلا نبدأ",w_later:"أكمل بعدين",
 routing_reset:"رجّعنا البرامج على سماعتك",copied:"انسخ. الصقه في الشات بـ Ctrl+V",copy_failed:"ما انسخ",deleted:"راح سلة المحذوفات",delete_failed:"ما انمسح، يمكن مفتوح في برنامج",rename_failed:"فيه ملف بنفس الاسم",exported:"تصدّرت الإعدادات",export_failed:"ما انحفظ الملف",imported:"انضافت الإعدادات",import_failed:"هالملف مب إعدادات وزن",
 yes_reset:"رجّعها",yes_delete:"امسح",close:"سكّر",preset_saved:"انحفظت الوزنية",game_preset:"تفعّلت وزنية اللعبة",
+system:"أصوات ويندوز",more:"خيارات",plays_on:"صوتها يطلع على",same_hp:"نفس سماعتي",hidden_n:"{x} خارج التحكم",no_fx:"بدون معالجة",undo:"تراجع",gone:"انمسحت «{x}»",setup_on:"صار الضبط: {x}",mine_h:"ضبطك أنت",boost_h:"للقنوات اللي صوتها واطي من نفسها",
+fx_touch:"المؤثرات مطفية على هالقناة. اختار وزنية أو حرّك أي شي وتشتغل بروحها.",
+try_t:"جرّب مايكك",try_go:"سجّل وتكلم",try_h:"تكلم ثمان ثواني، وبعدها اسمع صوتك مثل ما يوصل لربعك. وهو يشتغل غيّر الضبط واسمع الفرق على طول. ربعك ما يسمعون التجربة.",try_rec:"تكلم الحين…",try_say:"تكلم بصوتك العادي، وجرّب تضرب الطاولة أو الكيبورد.",stop:"وقّف",try_again:"سجّل من جديد",try_before:"قبل وزن",try_after:"بعد وزن",
+try_quiet:"ما سمعنا صوتك زين. تأكد من المايك المختار وقرّب منه.",try_hot:"صوتك يتكسّر من المصدر. نزّل مستوى المايك من ويندوز أو بعّد عنه شوي.",try_low:"صوتك واطي",try_high:"صوتك عالي وايد",try_fix:"اضبطه لي",try_ok:"مستوى صوتك ممتاز.",try_set:"قوة الدخول صارت {x} dB",
+sounds:"الأصوات",snd_add:"أضف أصوات",snd_stop:"وقّف الكل",snd_friends:"عند ربعك",snd_me:"عندي",snd_none:"ما فيه أصوات للحين",snd_none_h:"أضف مقاطع قصيرة (MP3 أو WAV أو فويس أو حتى فيديو)، واضغطها تطلع لربعك من المايك. وتقدر تحط لكل صوت اختصار.",snd_nocable:"ربعك ما بيسمعونها لين تركّب كيبل الصوت الافتراضي.",snd_key:"الاختصار",snd_del:"تبي تمسح «{x}» من الأصوات؟",volume:"الصوت",s:"ث",
+sound_added:"انضافت الأصوات",sound_bad:"بعض الملفات ما قدرنا نقراها",sound_gone:"ملف الصوت مب موجود، أضفه من جديد",
+all_games:"الكل",no_play:"هالفيديو ما ينعرض هني، غالبًا لأنه HEVC.",open_out:"افتحه ببرنامج ثاني",
+notes:"إشعار فوق اللعبة",notes_h:"يطلع لحظة لما تستخدم اختصار: كتم، لقطة، صوت. وما يظهر في التسجيل.",keys_more:"اختصارات مستوى الصوت",key_twin:"نفس اختصار «{x}»، غيّر واحد منهم",
+k_game_up:"ارفع صوت اللعبة",k_game_down:"وطّ صوت اللعبة",k_chat_up:"ارفع صوت الشات",k_chat_down:"وطّ صوت الشات",k_media_up:"ارفع صوت الميديا",k_media_down:"وطّ صوت الميديا",k_stop_sounds:"وقّف الأصوات",
+d_hp_h:"كل القنوات تطلع منها، إلا اللي تختار لها جهاز ثاني",news:"شنو الجديد",news_t:"الجديد في وزن {x}",news_ok:"تمام",
 },en:{
 name:"Wazn",mixer:"Mixer",mic:"Microphone",fx:"Effects",clips:"Clips",settings:"Settings",
 game:"Game",chat:"Chat",media:"Media",aux:"Other",master:"All",
@@ -100,4 +110,29 @@ w_title:"Welcome to Wazn",w_sub:"Three steps and you are done.",w1:"Pick your mi
 w3:"In Discord",w3h:"Under Voice & Video set Input Device to “{x}”, and turn off Noise Suppression, Echo Cancellation and Automatic Gain Control. With Discord’s own noise suppression on, friends would not hear your game.",w_go:"Let’s go",w_later:"Finish later",
 routing_reset:"Programs are back on your headphones",copied:"Copied. Paste it in the chat with Ctrl+V",copy_failed:"Could not copy",deleted:"Moved to the recycle bin",delete_failed:"Not deleted, it may be open in a program",rename_failed:"There is already a file with that name",exported:"Settings exported",export_failed:"The file was not saved",imported:"Settings imported",import_failed:"That file does not hold Wazn settings",
 yes_reset:"Reset",yes_delete:"Delete",close:"Close",preset_saved:"Preset saved",game_preset:"Game preset applied",
+system:"Windows sounds",more:"Options",plays_on:"Plays on",same_hp:"My headphones",hidden_n:"{x} left alone",no_fx:"No processing",undo:"Undo",gone:"Deleted “{x}”",setup_on:"Now set to: {x}",mine_h:"Your own setup",boost_h:"For channels that are quiet by themselves",
+fx_touch:"Effects are off on this channel. Pick a preset or move anything and they switch on by themselves.",
+try_t:"Try your microphone",try_go:"Record and talk",try_h:"Talk for eight seconds, then hear yourself the way friends do. While it plays, change the settings and hear the difference at once. Friends do not hear the trial.",try_rec:"Talk now…",try_say:"Use your normal voice, and try hitting the desk or the keyboard.",stop:"Stop",try_again:"Record again",try_before:"Before Wazn",try_after:"After Wazn",
+try_quiet:"Your voice did not come through well. Check the chosen microphone and move closer.",try_hot:"Your voice breaks up at the source. Lower the microphone level in Windows, or move back a little.",try_low:"Your voice is quiet",try_high:"Your voice is very loud",try_fix:"Set it for me",try_ok:"Your voice level is just right.",try_set:"Input gain is now {x} dB",
+sounds:"Sounds",snd_add:"Add sounds",snd_stop:"Stop all",snd_friends:"For friends",snd_me:"For me",snd_none:"No sounds yet",snd_none_h:"Add short sounds (MP3, WAV, voice notes, even videos) and press one to play it to friends through your microphone. Each can have its own shortcut.",snd_nocable:"Friends will not hear these until the virtual audio cable is installed.",snd_key:"Shortcut",snd_del:"Delete “{x}” from the sounds?",volume:"Volume",s:"s",
+sound_added:"Sounds added",sound_bad:"Some files could not be read",sound_gone:"The sound file is missing, add it again",
+all_games:"All",no_play:"This video cannot be shown here, most likely because it is HEVC.",open_out:"Open it in another program",
+notes:"Note over the game",notes_h:"Shows for a moment when you use a shortcut: mute, clip, volume. Recordings leave it out.",keys_more:"Volume shortcuts",key_twin:"Same shortcut as “{x}”, change one of them",
+k_game_up:"Game louder",k_game_down:"Game quieter",k_chat_up:"Chat louder",k_chat_down:"Chat quieter",k_media_up:"Media louder",k_media_down:"Media quieter",k_stop_sounds:"Stop all sounds",
+d_hp_h:"Every channel plays here, unless you choose another device for it",news:"What is new",news_t:"New in Wazn {x}",news_ok:"Got it",
 }};
+const NEWS={ar:[
+["جرّب مايكك","سجّل صوتك واسمعه قبل وبعد، ووزن يضبط لك قوته بضغطة."],
+["الأصوات","لوحة أصوات توصل لربعك من المايك، ولكل صوت اختصار."],
+["إشعار فوق اللعبة","تشوف إن المايك انكتم أو اللقطة انحفظت بدون ما تطلع من اللعبة."],
+["السماعة","تبدّلها من المكسر على طول، وتقدر تطلّع كل قناة على جهاز."],
+["اختصارات أكثر","ارفع ووطّ صوت اللعبة والشات والميديا وأنت تلعب."],
+["شكل جديد وتصليحات","النافذة تفتح مكانها وما تطلع عن الشاشة، ووزنية اللعبة ترجع لما تسكّرها."]
+],en:[
+["Try your microphone","Record yourself, hear before and after, and let Wazn set the level in one press."],
+["Sounds","A sound board that friends hear through your microphone, with a shortcut for each."],
+["Note over the game","See that you are muted or that the clip was saved without leaving the game."],
+["Headphones","Switch them right from the mixer, or send each channel to its own device."],
+["More shortcuts","Game, chat and media louder or quieter while you play."],
+["New look and repairs","The window opens where it was and always fits the screen, and a game preset goes away with its game."]
+]};
