@@ -1,0 +1,50 @@
+{
+  "eq": [
+    {"id":"flat","for":["mic","game","chat","media","aux"],"ar":"طبيعي","en":"Flat","g":[0,0,0,0,0,0,0,0,0,0]},
+
+    {"id":"m_broadcast","for":["mic"],"ar":"مذيع","en":"Broadcast","g":[-9,-2,3,1.5,-2.5,-1,1.5,3,2,1]},
+    {"id":"m_clear","for":["mic"],"ar":"واضح","en":"Clear","g":[-12,-6,-1,-1.5,-2,0,2.5,4,2.5,1]},
+    {"id":"m_deep","for":["mic"],"ar":"صوت عميق","en":"Deep voice","g":[-6,2,5,3,-1.5,-1.5,0,1,0,-1]},
+    {"id":"m_warm","for":["mic"],"ar":"دافي","en":"Warm","g":[-8,0,2.5,3,0.5,-1,-0.5,0.5,-1,-2]},
+    {"id":"m_nasal","for":["mic"],"ar":"بدون خنّة","en":"Less nasal","g":[-8,-2,1,0,-1.5,-5,-2,2,1.5,1]},
+    {"id":"m_boxy","for":["mic"],"ar":"بدون كتمة","en":"Less muffled","g":[-10,-5,-3,-5,-3.5,0,2,4.5,4,3]},
+    {"id":"m_soft","for":["mic"],"ar":"بدون صفير السين","en":"Softer S sounds","g":[-8,-2,1,0,0,0,0,-1.5,-6,-4]},
+    {"id":"m_shotcall","for":["mic"],"ar":"كولات سريعة","en":"Call-outs","g":[-14,-10,-4,-2,0,2,4.5,4,1,-1]},
+    {"id":"m_radio","for":["mic"],"ar":"لاسلكي","en":"Walkie-talkie","bands":[
+      {"kind":"highpass","freq":420,"gain":0,"q":0.9,"on":true},{"kind":"highpass","freq":420,"gain":0,"q":0.9,"on":true},{"kind":"peak","freq":1100,"gain":4,"q":1,"on":true},{"kind":"peak","freq":1900,"gain":7,"q":1.4,"on":true},{"kind":"peak","freq":2600,"gain":3,"q":1.2,"on":true},
+      {"kind":"lowpass","freq":3300,"gain":0,"q":0.9,"on":true},{"kind":"lowpass","freq":3300,"gain":0,"q":0.9,"on":true},{"kind":"peak","freq":4000,"gain":0,"q":1,"on":true},{"kind":"peak","freq":8000,"gain":0,"q":1,"on":true},{"kind":"peak","freq":16000,"gain":0,"q":1,"on":true}]},
+
+    {"id":"g_steps","for":["game"],"ar":"خطوات الأقدام","en":"Footsteps","g":[-9,-7,-3,1.5,3,2,4.5,6,3,0]},
+    {"id":"g_fps","for":["game"],"ar":"شوتر تنافسي","en":"Competitive shooter","g":[-5,-4,-2,0,1.5,2,3.5,4,2,0]},
+    {"id":"g_br","for":["game"],"ar":"باتل رويال","en":"Battle royale","g":[-6,-5,-1,2.5,2,0.5,3,5,3.5,1]},
+    {"id":"g_cinema","for":["game"],"ar":"سينمائي","en":"Cinematic","g":[5,4,1.5,0,-1,0,1,2,3,3]},
+    {"id":"g_bass","for":["game"],"ar":"بيس قوي","en":"Strong bass","g":[7,6,3.5,1,0,0,0,0.5,1,1]},
+    {"id":"g_night","for":["game"],"ar":"هدوء الليل","en":"Night","g":[-12,-9,-4,0,1.5,2,2,1,-1,-3]},
+    {"id":"g_story","for":["game"],"ar":"قصة وحوارات","en":"Story and dialogue","g":[1,1,0,-1,0.5,2.5,3,2,1,1]},
+    {"id":"g_race","for":["game"],"ar":"سباقات","en":"Racing","g":[3,4,2.5,-1,-1.5,0,1.5,2,1,0]},
+
+    {"id":"c_clear","for":["chat"],"ar":"كلام واضح","en":"Clear speech","g":[-12,-8,-3,-2,0,1.5,3.5,3.5,1,-1]},
+    {"id":"c_soft","for":["chat"],"ar":"بدون حدّة","en":"Less harsh","g":[-6,-2,0,1,1,0,-2.5,-4,-5,-6]},
+    {"id":"c_full","for":["chat"],"ar":"صوت ممتلئ","en":"Fuller voices","g":[-3,2,4,2.5,0,0,0.5,1,0,0]},
+
+    {"id":"p_music","for":["media","aux"],"ar":"أغاني","en":"Music","g":[4,3,1.5,0,-1,-0.5,0.5,2,3,3.5]},
+    {"id":"p_bass","for":["media","aux"],"ar":"بيس","en":"Bass","g":[7,6,4,1.5,0,-0.5,0,0.5,1,1.5]},
+    {"id":"p_voice","for":["media","aux"],"ar":"كلام وبودكاست","en":"Speech and podcasts","g":[-9,-5,-1,0.5,1,2,3,2.5,1,-1]},
+    {"id":"p_movie","for":["media","aux"],"ar":"أفلام","en":"Films","g":[5,4,1,-0.5,0,2,2.5,2,2,1.5]},
+    {"id":"p_acoustic","for":["media","aux"],"ar":"آلات هادية","en":"Acoustic","g":[1,2,2,1.5,0,0.5,1,2,2.5,2]}
+  ],
+  "mic": [
+    {"id":"s_quiet","ar":"غرفة هادية","en":"Quiet room","ar_note":"لمسة خفيفة، صوتك مثل ما هو","en_note":"A light touch, your voice as it is",
+     "ai":{"on":true,"mode":"light","strength":70},"gate":{"on":false},"nr":{"on":false},"comp":{"on":true,"manual":false,"amount":30},"eq":"m_clear"},
+    {"id":"s_keys","ar":"كيبورد ميكانيكي","en":"Mechanical keyboard","ar_note":"يشيل طقطقة الكيبورد والماوس","en_note":"Takes out key and mouse clicks",
+     "ai":{"on":true,"mode":"light","strength":95},"gate":{"on":true,"auto":true,"depth":45},"nr":{"on":true,"background":25,"impact":85},"comp":{"on":true,"manual":false,"amount":45},"eq":"m_clear"},
+    {"id":"s_fan","ar":"مكيّف ومراوح","en":"Air conditioner and fans","ar_note":"يشيل الونّة الثابتة","en_note":"Takes out the steady hum",
+     "ai":{"on":true,"mode":"light","strength":90},"gate":{"on":true,"auto":true,"depth":35},"nr":{"on":true,"background":80,"impact":20},"comp":{"on":true,"manual":false,"amount":40},"eq":"m_broadcast"},
+    {"id":"s_crowd","ar":"ناس وتلفزيون حواليك","en":"People and TV around you","ar_note":"أقوى عزل، ياخذ معالج أكثر شوي","en_note":"Strongest isolation, uses a little more processor",
+     "ai":{"on":true,"mode":"ultra","strength":100},"gate":{"on":true,"auto":true,"depth":50},"nr":{"on":true,"background":40,"impact":60},"comp":{"on":true,"manual":false,"amount":45},"eq":"m_clear"},
+    {"id":"s_stream","ar":"ستريمر","en":"Streamer","ar_note":"صوت مذيع ممتلئ وثابت","en_note":"A full, steady radio voice",
+     "ai":{"on":true,"mode":"ultra","strength":85},"gate":{"on":true,"auto":true,"depth":25},"nr":{"on":true,"background":30,"impact":30},"comp":{"on":true,"manual":false,"amount":70},"eq":"m_broadcast"},
+    {"id":"s_off","ar":"بدون أي معالجة","en":"No processing","ar_note":"المايك خام","en_note":"The raw microphone",
+     "ai":{"on":false},"gate":{"on":false},"nr":{"on":false},"comp":{"on":false},"eq":"flat"}
+  ]
+}

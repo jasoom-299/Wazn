@@ -1,0 +1,12 @@
+Wazn uses these free projects. Thank you to everyone behind them.
+
+wazn-clip.exe is an unmodified, reduced build of FFmpeg n9.1 with x264 (31e19f9), under the GNU GPL version 3.
+  Source: https://github.com/FFmpeg/FFmpeg (tag n9.1), https://github.com/mirror/x264 (31e19f9),
+  https://github.com/intel/libvpl (614c133, MIT), AMD AMF headers (57ee0cf, MIT), nv-codec-headers sdk/11.1 (MIT).
+  The exact build script is tools/build-ffmpeg.sh in the Wazn source package.
+
+DeepFilterNet 3 (7b14b89), MIT or Apache 2.0   https://github.com/Rikorose/DeepFilterNet
+RNNoise through nnnoiseless, BSD 3-Clause   https://github.com/jneem/nnnoiseless
+tract, wry, tao, tray-icon, windows-rs, serde, rustfft and others, MIT or Apache 2.0
+Readex Pro typeface, SIL Open Font License 1.1
+The layout of Windows' per-program output setting follows the EarTrumpet project, MIT.
