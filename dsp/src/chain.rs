@@ -79,6 +79,15 @@ impl MicChain {
         }
         ramp(x, &mut self.gain, db_to_lin(c.gain));
         self.meters.input = peak(x);
+        if c.mute && self.out_gain == 0.0 {
+            // muted for good: silence costs nothing
+            self.ai.skip(x);
+            x.fill(0.0);
+            self.voice = 0.0;
+            self.lim.process(&mut [x]);
+            self.meters = MicMeters { input: self.meters.input, gate_open: self.meters.gate_open, gate_threshold: self.meters.gate_threshold, hits: self.meters.hits, ..Default::default() };
+            return;
+        }
         let lvl = lin_to_db(rms(x));
 
         if c.nr.on && c.nr.background > 0.0 {

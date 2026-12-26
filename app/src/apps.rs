@@ -50,6 +50,12 @@ pub struct Watcher {
     en: IMMDeviceEnumerator,
     known: HashMap<u32, Known>,
     sess: Vec<(Session, String, usize)>,
+    bell: Option<Arc<std::sync::atomic::AtomicBool>>,
+    listed: Option<Instant>,
+    /// which of the wanted programs are helpers of another one, for the last set that was looked at
+    family: (Vec<u32>, Vec<u32>),
+    last_meters: String,
+    still: u32,
     outs: Vec<Dev>,
     mics: Vec<Dev>,
     policy: Option<Policy>,
@@ -113,9 +119,15 @@ pub fn parking_rank(n: &str) -> Option<u8> {
 impl Watcher {
     pub fn new(core: Arc<Core>) -> windows::core::Result<Watcher> {
         let saved: Saved = std::fs::read(state_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let en = audio::enumerator()?;
         Ok(Watcher {
             core,
-            en: audio::enumerator()?,
+            bell: audio::device_bell(&en),
+            listed: None,
+            family: Default::default(),
+            last_meters: String::new(),
+            still: 0,
+            en,
             known: HashMap::new(),
             sess: vec![],
             outs: vec![],
@@ -140,8 +152,11 @@ impl Watcher {
     pub fn run(mut self, rx: Receiver<Cmd>) {
         let mut next_full = Instant::now();
         loop {
-            let visible = self.core.visible.load(Relaxed);
-            let step = if visible { Duration::from_millis(40) } else { Duration::from_millis(1000) };
+            // meters move 20 times a second in front of you, 8 times on a second screen, never when
+            // the window is minimised or closed
+            let look = proc::look(self.core.hwnd.load(Relaxed));
+            let visible = look > 0 && self.core.visible.load(Relaxed);
+            let step = Duration::from_millis(if !visible { 2000 } else if look > 1 { 50 } else { 125 });
             let wait = step.min(next_full.saturating_duration_since(Instant::now())).max(Duration::from_millis(1));
             let mut full = false;
             match rx.recv_timeout(wait) {
@@ -163,7 +178,7 @@ impl Watcher {
             }
             if full || Instant::now() >= next_full {
                 self.refresh();
-                next_full = Instant::now() + Duration::from_millis(1000);
+                next_full = Instant::now() + Duration::from_millis(if visible { 1000 } else { 2000 });
                 self.core.maybe_save();
             }
             if visible {
@@ -283,8 +298,13 @@ impl Watcher {
 
     fn refresh(&mut self) {
         let cfg = self.core.config();
-        self.outs = audio::list(&self.en, eRender);
-        self.mics = audio::list(&self.en, eCapture);
+        // reading the device names is the dearest part, so only when something changed
+        let rang = self.bell.as_ref().map(|b| b.swap(false, Relaxed)).unwrap_or(true);
+        if rang || self.listed.map(|t| t.elapsed().as_secs() >= 30).unwrap_or(true) {
+            self.outs = audio::list(&self.en, eRender);
+            self.mics = audio::list(&self.en, eCapture);
+            self.listed = Some(Instant::now());
+        }
 
         // --- programs ---
         let me = std::process::id();
@@ -522,21 +542,29 @@ impl Watcher {
         }
         if want.len() > 1 {
             // a tap includes the helpers a program started, so skip a helper whose parent is tapped
-            let t = proc::table();
-            let pids: Vec<u32> = want.keys().copied().collect();
-            for pid in pids {
-                let mut at = pid;
-                for _ in 0..12 {
-                    let Some((parent, _)) = t.get(&at) else { break };
-                    if *parent == 0 || *parent == at {
-                        break;
-                    }
-                    at = *parent;
-                    if want.contains_key(&at) {
-                        want.remove(&pid);
-                        break;
+            let mut pids: Vec<u32> = want.keys().copied().collect();
+            pids.sort_unstable();
+            if self.family.0 != pids {
+                let t = proc::table();
+                let mut helpers = vec![];
+                for pid in pids.iter().copied() {
+                    let mut at = pid;
+                    for _ in 0..12 {
+                        let Some((parent, _)) = t.get(&at) else { break };
+                        if *parent == 0 || *parent == at {
+                            break;
+                        }
+                        at = *parent;
+                        if pids.contains(&at) {
+                            helpers.push(pid);
+                            break;
+                        }
                     }
                 }
+                self.family = (pids, helpers);
+            }
+            for h in &self.family.1 {
+                want.remove(h);
             }
         }
         let gone: Vec<u32> = self.captures.keys().filter(|p| !want.contains_key(p)).copied().collect();
@@ -650,8 +678,8 @@ impl Watcher {
             "mic": on,
             "i": r3(if on { get(&l.mic_in) } else { 0.0 }), "o": r3(if on { get(&l.mic_out) } else { 0.0 }),
             "f": r3(if l.voice_ok.load(Relaxed) { get(&l.friends) } else { 0.0 }),
-            "v": r3(get(&l.voice)), "gr": r3(get(&l.reduction)), "gt": r3(get(&l.gate_thr)),
-            "go": l.gate_open.load(Relaxed), "h": l.hits.load(Relaxed), "load": r3(get(&l.load)),
+            "v": r1(get(&l.voice)), "gr": r1(get(&l.reduction)), "gt": get(&l.gate_thr).round(),
+            "go": l.gate_open.load(Relaxed), "h": l.hits.load(Relaxed), "load": r2(get(&l.load)),
             "x": l.glitches.load(Relaxed), "u": l.mic_gaps.load(Relaxed), "d": get(&l.delay).round(),
         });
         if self.core.mic_page.load(Relaxed) {
@@ -659,7 +687,14 @@ impl Watcher {
                 m["s"] = json!(s);
             }
         }
-        self.core.emit(m);
+        let text = m.to_string();
+        self.still = if text == self.last_meters { self.still + 1 } else { 0 };
+        // The bars in the window need about a second to sink. After that an unchanged picture is not
+        // sent again, so that a quiet window does no work at all.
+        if self.still < 25 {
+            self.core.emit(m);
+            self.last_meters = text;
+        }
         // decay is done by the audio thread; when it sleeps, clear the values
         if !on {
             let z = engine::Live::default();
@@ -668,6 +703,17 @@ impl Watcher {
         }
     }
 }
-fn r3(x: f32) -> f32 {
-    (x * 1000.0).round() / 1000.0
+// Numbers for the window are rounded to what can be seen there.
+fn round(x: f32, steps: f64) -> f64 {
+    (x as f64 * steps).round() / steps
+}
+fn r1(x: f32) -> f64 {
+    round(x, 10.0)
+}
+fn r2(x: f32) -> f64 {
+    round(x, 200.0)
+}
+fn r3(x: f32) -> f64 {
+    // quieter than -60 dB does not move a meter
+    if x < 0.001 { 0.0 } else { round(x, 1000.0) }
 }

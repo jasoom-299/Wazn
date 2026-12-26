@@ -125,6 +125,23 @@ pub fn icon(path: &str) -> Option<String> {
     }
 }
 
+/// How closely is this window being watched: 0 minimised, 1 on screen, 2 in front (or not our own).
+pub fn look(hwnd: isize) -> u8 {
+    if hwnd == 0 {
+        return 2;
+    }
+    let h = HWND(hwnd as *mut std::ffi::c_void);
+    unsafe {
+        if IsIconic(h).as_bool() {
+            0
+        } else if GetForegroundWindow() == h {
+            2
+        } else {
+            1
+        }
+    }
+}
+
 /// (pid of the window in front, whether it fills its screen)
 pub fn foreground() -> (u32, bool) {
     unsafe {

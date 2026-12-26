@@ -247,6 +247,7 @@ pub struct Clipper {
     clock: Instant,
     state: Value,
     meta: BTreeMap<String, Meta>,
+    checked: Option<Instant>,
 }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -285,7 +286,7 @@ impl Clipper {
     pub fn new(core: Arc<Core>) -> Clipper {
         let route = std::fs::read(cache_dir().join("route.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
         let meta = std::fs::read(cache_dir().join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Clipper { core, run: None, game: None, game_left: None, route, fails: 0, retry_at: Instant::now(), recording: false, clock: Instant::now(), state: Value::Null, meta }
+        Clipper { core, run: None, game: None, game_left: None, route, fails: 0, retry_at: Instant::now(), recording: false, clock: Instant::now(), state: Value::Null, meta, checked: None }
     }
 
     pub fn run(mut self, rx: Receiver<Cmd>) {
@@ -293,6 +294,7 @@ impl Clipper {
             match rx.recv_timeout(Duration::from_millis(if self.run.is_some() || self.recording { 500 } else { 1500 })) {
                 Ok(c) => match c {
                     Cmd::Config => {
+                        self.checked = None;
                         self.fails = 0;
                         self.retry_at = Instant::now();
                     }
@@ -357,7 +359,11 @@ impl Clipper {
         let want = self.recording || (cfg.on && (cfg.when == "always" || self.game.is_some()));
         if let Some(r) = &self.run {
             let dead = r.sh.dead.load(Relaxed);
-            let changed = Self::screen(&cfg).map(|s| Self::full_key(&cfg, &s) != r.key).unwrap_or(false);
+            // asking the graphics driver about its screens is slow: now and then is enough
+            let changed = self.checked.map(|t| t.elapsed().as_secs() >= 10).unwrap_or(true) && {
+                self.checked = Some(Instant::now());
+                Self::screen(&cfg).map(|s| Self::full_key(&cfg, &s) != r.key).unwrap_or(false)
+            };
             if dead {
                 let long = r.born.elapsed().as_secs() > 20;
                 let msg = tail(&r.sh.log.lock().unwrap().join("\n"));

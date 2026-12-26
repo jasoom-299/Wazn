@@ -95,11 +95,16 @@ function fader({value,max=1,color,label,vu,on,done,reset}){
   return[el,val];
 }
 const level=x=>x<=0.0011?0:Math.min(1,Math.max(0,1+20*Math.log10(x)/54));
+let sunk=0;
+// writing the same words again would still make the page work
+const say=(el,s)=>{if(el.said!==s)el.textContent=el.said=s};
 function paintMeters(){
-  const m=L.meters;
+  const m=L.meters,now=performance.now(),sink=Math.min(.3,(now-sunk)/1000)*1.1;sunk=now;
   for(const k of meters){
-    const x=level(k.f(m)||0);k.l=x>k.l?x:Math.max(x,k.l-.045);
-    k.el.style[k.bar?"transform":"clipPath"]=k.bar?`scaleX(${k.l})`:`inset(${(1-k.l)*100}% 0 0 0)`;
+    const x=level(k.f(m)||0);k.l=x>k.l?x:Math.max(x,k.l-sink);
+    // only moves that can be seen, and only by sliding: the page itself is never painted again
+    const s=Math.round(k.l*200)/200;if(s===k.s)continue;k.s=s;
+    k.el.style.transform=k.bar?`scaleX(${s})`:`translateY(${-s*100}%)`;
   }
   for(const f of ticks)f(m);
 }
@@ -240,11 +245,11 @@ function plainSlide(p,label,min,max){const s=slide(p,label,min,max,"");return s.
 /* ---------- microphone ---------- */
 function mic(){
   const m=C.mic,s=sys(),cur=currentSetup();
-  const thr=h("u");ticks.push(x=>{thr.style.left=level(10**(x.gt/20))*100+"%";thr.style.display=m.gate.on?"":"none"});
-  const gs=h("span",{class:"small soft"});ticks.push(x=>{gs.textContent=m.gate.on&&x.mic?t(x.go?"gate_open":"gate_shut"):""});
-  const gr=h("span",{class:"small soft"});ticks.push(x=>{gr.textContent=m.comp.on&&x.gr>.4?t("reducing",{x:x.gr.toFixed(0)}):""});
-  const hits=h("p",{class:"small soft",style:"min-height:20px"});ticks.push(x=>{hits.textContent=m.nr.on&&m.nr.impact>0&&x.h?t("hits",{x:x.h}):""});
-  const cost=Math.max(1,Math.round(11/S.cores*10)/10);
+  const thr=h("u");let was="";ticks.push(x=>{const s=m.gate.on?level(10**(x.gt/20))*100+"%":"";if(s===was)return;was=s;thr.style.left=s;thr.style.display=s?"":"none"});
+  const gs=h("span",{class:"small soft"});ticks.push(x=>say(gs,m.gate.on&&x.mic?t(x.go?"gate_open":"gate_shut"):""));
+  const gr=h("span",{class:"small soft"});ticks.push(x=>say(gr,m.comp.on&&x.gr>.4?t("reducing",{x:x.gr.toFixed(0)}):""));
+  const hits=h("p",{class:"small soft",style:"min-height:20px"});ticks.push(x=>say(hits,m.nr.on&&m.nr.impact>0&&x.h?t("hits",{x:x.h}):""));
+  const cost=Math.max(.5,Math.round(10/S.cores*2)/2);
   const inBar=hbar(x=>x.i,t("input"));inBar.append(thr);
   return h("div",{class:"page",style:"--c:var(--mic)","data-keep":"mic"},
     h("div",{class:"row wrap",style:"gap:12px 18px"},
@@ -312,9 +317,10 @@ const X=f=>Math.log(f/20)/Math.log(1000), F=x=>20*1000**x, R=16;
 function eqPanel(path,who,spec){
   const e=get(path),cv=h("canvas"),color=`var(--${who})`;
   const box=h("div",{class:"eqbox",tabindex:"0",role:"application","aria-label":t("eq")},cv);
-  let bars=null;
-  const css=n=>getComputedStyle(box).getPropertyValue(n).trim();
+  let bars=null,tint=null,path2=null,key="";
+  const css=n=>tint[n]??=getComputedStyle(box).getPropertyValue(n).trim();
   const paint=()=>{
+    tint??={};
     const r=box.getBoundingClientRect();if(!r.width)return;
     const k=devicePixelRatio||1;if(cv.width!==Math.round(r.width*k)){cv.width=Math.round(r.width*k);cv.height=Math.round(r.height*k)}
     const g=cv.getContext("2d"),W=r.width,H=r.height,y=d=>H/2-d/R*(H/2-14);g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,W,H);
@@ -325,8 +331,10 @@ function eqPanel(path,who,spec){
     for(const d of[-12,-6,0,6,12]){g.globalAlpha=d?1:1;g.strokeStyle=d?line:faint;g.beginPath();g.moveTo(0,y(d));g.lineTo(W,y(d));g.stroke();g.fillText((d>0?"+":"")+d,5,y(d)-4)}
     const B=get(path).bands,on=get(path).on;g.globalAlpha=on?1:.35;
     if(B[band]){g.beginPath();for(let x=0;x<=W;x+=3){const v=y(mag(B[band],F(x/W)));x?g.lineTo(x,v):g.moveTo(x,v)}g.lineTo(W,y(0));g.lineTo(0,y(0));g.fillStyle=col;g.globalAlpha=.16;g.fill();g.globalAlpha=on?1:.35}
-    g.beginPath();for(let x=0;x<=W;x+=2){const f=F(x/W);let s=0;for(const b of B)s+=mag(b,f);const v=y(Math.max(-R,Math.min(R,s)));x?g.lineTo(x,v):g.moveTo(x,v)}
-    g.strokeStyle=col;g.lineWidth=2.5;g.stroke();
+    // the curve only changes when a point moves; the live voice behind it must not recalculate it
+    const now=W+"|"+H+JSON.stringify(B);
+    if(now!==key){key=now;path2=new Path2D();for(let x=0;x<=W;x+=2){const f=F(x/W);let s=0;for(const b of B)s+=mag(b,f);const v=y(Math.max(-R,Math.min(R,s)));x?path2.lineTo(x,v):path2.moveTo(x,v)}}
+    g.strokeStyle=col;g.lineWidth=2.5;g.stroke(path2);
     B.forEach((b,i)=>{const px=X(b.freq)*W,py=y(cut(b)?0:b.gain);g.beginPath();g.arc(px,py,i===band?10:8,0,7);g.fillStyle=b.on?(i===band?ink:col):faint;g.fill();g.fillStyle=i===band?css("--desk"):css("--capink");g.font="600 10.5px 'Readex Pro',sans-serif";g.textAlign="center";g.fillText(i+1,px,py+4);g.textAlign="start"});
     g.globalAlpha=1;
   };
@@ -351,7 +359,7 @@ function eqPanel(path,who,spec){
       h("label",{class:"row"},h("span",{class:"soft"},t("freq")),n("freq",20,20000,1),"Hz"),cut(b)?null:h("label",{class:"row"},n("gain",-15,15,.5),"dB"),h("label",{class:"row"},h("span",{class:"soft"},t("q")),n("q",.2,12,.1)),
       h("button",{class:"chip","aria-pressed":String(b.on),style:`--c:${color}`,onclick:()=>{b.on=!b.on;push()}},t("band_on")));
   };
-  if(spec)ticks.push(m=>{if(m.s){bars=m.s;paint()}});
+  let seen="",at=0;if(spec)ticks.push(m=>{if(!m.s)return;const k=m.s.join();if(k===seen||performance.now()-at<75)return;seen=k;at=performance.now();bars=m.s;paint()});
   requestAnimationFrame(paint);new ResizeObserver(paint).observe(box);info();
   const opts=[...S.presets.eq.filter(p=>p.for.includes(who)).map(p=>({id:p.id,l:C.lang==="ar"?p.ar:p.en,game:who==="game"&&p.ar===p.en})),...C.presets.filter(p=>p.kind==="eq").map(p=>({id:p.id,l:p.name,mine:1}))];
   return h("section",{style:`--c:${color}`},
@@ -488,7 +496,7 @@ function keyName(e){
 function settings(){
   const s=sys(),kv=(l,e,sub)=>h("div",{class:"kv"},h("div",{},l,sub?h("div",{class:"small faint"},sub):null),e);
   const dev=(p,arr,auto,filter)=>pick(get(p),[["",auto?`${auto.name} (${t("auto_dev")})`:t("auto_dev")],...(arr||[]).filter(filter||(()=>1)).map(d=>[d.id,d.name]),...(get(p)&&!arr?.some(d=>d.id===get(p))?[[get(p),t("not_found")]]:[])],v=>set(p,v),p,!!(auto||get(p)));
-  const perf=h("span",{class:"soft"});ticks.push(m=>{perf.textContent=m.mic||m.load>.002?t("perf",{x:Math.max(.1,m.load*100).toFixed(1)})+(m.d&&cable()?t("delay",{x:m.d}):""):t("perf_idle")});
+  const perf=h("span",{class:"soft"});ticks.push(m=>say(perf,m.mic||m.load>.002?t("perf",{x:Math.max(.1,m.load*100).toFixed(1)})+(m.d&&cable()?t("delay",{x:m.d}):""):t("perf_idle")));
   return h("div",{class:"page","data-keep":"set"},h("div",{class:"settings"},
     h("section",{},h("h2",{},t("general")),
       kv(t("lang"),seg("lang",[["ar","العربية"],["en","English"]])),

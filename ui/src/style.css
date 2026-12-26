@@ -100,7 +100,8 @@ input[type=range]:disabled{opacity:.4;cursor:default}
 .fader .slot{position:absolute;top:15px;bottom:15px;left:50%;width:6px;margin-left:-3px;border-radius:3px;background:var(--well);box-shadow:inset 0 1px 2px #0005}
 .fader .lit{position:absolute;bottom:0;left:0;right:0;border-radius:3px;background:var(--c);opacity:.35}
 .fader .vu{position:absolute;top:15px;bottom:15px;left:6px;width:5px;border-radius:2px;background:var(--well);overflow:hidden}
-.fader .vu i{position:absolute;inset:0;background:linear-gradient(to top,var(--c) 0 74%,var(--warn) 74% 91%,var(--bad) 91%);clip-path:inset(100% 0 0 0)}
+.fader .vu::before{content:"";position:absolute;inset:2px 0;background:linear-gradient(to top,var(--c) 0 74%,var(--warn) 74% 91%,var(--bad) 91%)}
+.fader .vu i{position:absolute;inset:-1px;background:var(--well);will-change:transform}
 .fader .tick{position:absolute;right:4px;width:9px;height:1px;background:var(--faint);opacity:.55}
 .fader .cap{position:absolute;left:50%;width:36px;height:30px;margin-left:-18px;margin-bottom:-15px;border-radius:6px;background:var(--c);box-shadow:0 3px 7px #0006,inset 0 -8px 8px -6px #0004,inset 0 8px 8px -6px #fff5}
 .fader .cap::after{content:"";position:absolute;inset-inline:5px;top:14px;height:2px;border-radius:1px;background:var(--capink);opacity:.8}
@@ -136,7 +137,7 @@ input[type=range]:disabled{opacity:.4;cursor:default}
 .unit h2{flex:1}
 .unit.off .body{opacity:.45}
 .hbar{height:7px;border-radius:4px;background:var(--well);overflow:hidden;position:relative;direction:ltr}
-.hbar i{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:var(--c,var(--mic))}
+.hbar i{will-change:transform;position:absolute;inset:0;transform-origin:left;transform:scaleX(0);background:var(--c,var(--mic))}
 .hbar u{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
 .eqbox{direction:ltr;position:relative;border-radius:10px;background:var(--well);height:260px;touch-action:none}
 .eqbox canvas{width:100%;height:100%;display:block;border-radius:10px}

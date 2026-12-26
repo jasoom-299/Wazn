@@ -96,6 +96,7 @@ impl Host {
         match view {
             Ok(v) => {
                 self.view = Some(v);
+                self.core.hwnd.store(win.hwnd() as isize, Relaxed);
                 self.win = Some(win);
                 self.paint_title();
             }
@@ -127,6 +128,7 @@ impl Host {
         }
     }
     fn hide(&mut self) {
+        self.core.hwnd.store(0, Relaxed);
         self.core.visible.store(false, Relaxed);
         self.core.mic_page.store(false, Relaxed);
         self.core.live.want_wave.store(false, Relaxed);
@@ -211,6 +213,12 @@ pub fn run(core: Arc<Core>, hidden: bool) {
                 }
             }
             Event::WindowEvent { event: WindowEvent::ThemeChanged(_), .. } => h.paint_title(),
+            Event::WindowEvent { event: WindowEvent::Focused(_) | WindowEvent::Resized(_), .. } => {
+                // shown again after being minimised: the meters start at once
+                if h.win.is_some() {
+                    h.core.apps(crate::apps::Cmd::Levels);
+                }
+            }
             Event::UserEvent(u) => match u {
                 Ui::Js(s) => h.js(&s),
                 Ui::Show => h.show(target),

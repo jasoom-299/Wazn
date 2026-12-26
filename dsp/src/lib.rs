@@ -35,3 +35,15 @@ pub fn rms(x: &[f32]) -> f32 {
 pub fn coef(ms: f32, rate: f32) -> f32 {
     (-1.0 / (ms.max(0.01) * 0.001 * rate)).exp()
 }
+
+/// Tell this thread's processor to treat unhearably small numbers as zero. They are up to a hundred
+/// times slower to calculate with and appear in every fading echo.
+pub fn flush_tiny_numbers() {
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        let mut m: u32 = 0;
+        std::arch::asm!("stmxcsr [{0}]", in(reg) &mut m, options(nostack));
+        m |= 0x8040;
+        std::arch::asm!("ldmxcsr [{0}]", in(reg) &m, options(nostack));
+    }
+}

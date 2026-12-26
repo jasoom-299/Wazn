@@ -73,6 +73,44 @@ pub fn open_id(e: &IMMDeviceEnumerator, id: &str) -> Result<IMMDevice> {
     unsafe { e.GetDevice(&HSTRING::from(id)) }
 }
 
+/// Windows tells us when a device comes, goes or becomes the default, so nobody has to ask.
+#[implement(IMMNotificationClient)]
+struct Bell(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl Bell_Impl {
+    fn ring(&self) -> Result<()> {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+}
+impl IMMNotificationClient_Impl for Bell_Impl {
+    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
+        self.ring()
+    }
+    fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> {
+        self.ring()
+    }
+    fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> {
+        self.ring()
+    }
+    fn OnDefaultDeviceChanged(&self, _: EDataFlow, _: ERole, _: &PCWSTR) -> Result<()> {
+        self.ring()
+    }
+    fn OnPropertyValueChanged(&self, _: &PCWSTR, k: &PROPERTYKEY) -> Result<()> {
+        if *k == PKEY_Device_FriendlyName {
+            return self.ring();
+        }
+        Ok(())
+    }
+}
+/// The flag goes up whenever the list of devices may have changed. None: Windows refused, keep asking.
+pub fn device_bell(e: &IMMDeviceEnumerator) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+    let f = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let c: IMMNotificationClient = Bell(f.clone()).into();
+    unsafe { e.RegisterEndpointNotificationCallback(&c).ok()? };
+    std::mem::forget(c); // stays registered as long as the program runs
+    Some(f)
+}
+
 fn format(ch: u16) -> WAVEFORMATEX {
     WAVEFORMATEX {
         wFormatTag: 3, // 32-bit float

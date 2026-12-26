@@ -34,6 +34,8 @@ pub struct Core {
     ui: OnceLock<Box<dyn Fn(Ui) + Send + Sync>>,
     keys: OnceLock<Hotkeys>,
     pub visible: AtomicBool,
+    /// our own window, 0 when there is none
+    pub hwnd: std::sync::atomic::AtomicIsize,
     pub mic_page: AtomicBool,
     pub clip_on: AtomicBool,
     pub system: Mutex<Value>,
@@ -116,6 +118,7 @@ impl Core {
             ui: OnceLock::new(),
             keys: OnceLock::new(),
             visible: AtomicBool::new(false),
+            hwnd: Default::default(),
             mic_page: AtomicBool::new(false),
             clip_on: AtomicBool::new(false),
             system: Mutex::new(json!({"ev": "system"})),

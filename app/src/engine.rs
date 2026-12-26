@@ -198,6 +198,7 @@ pub fn spawn(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) -> std::threa
         .stack_size(8 << 20)
         .spawn(move || {
             com_init();
+            wazn_dsp::flush_tiny_numbers();
             unsafe {
                 use windows::Win32::System::Threading::*;
                 let mut idx = 0;
@@ -493,7 +494,8 @@ fn run(rx: Receiver<Msg>, live: Arc<Live>, gone: Sender<()>) {
                     w.drain(..n - 4096);
                 }
             }
-            load += (work.elapsed().as_secs_f32() / 0.01 - load) * 0.02;
+            // averaged over about three seconds, so that the number in the settings can be read
+            load += (work.elapsed().as_secs_f32() / 0.01 - load) * 0.0035;
             put(&live.load, load);
         }
 
