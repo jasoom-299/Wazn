@@ -1,6 +1,6 @@
 [package]
 name = "wazn"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Wazn - audio mixer, microphone studio and clip saver"
 
@@ -19,6 +19,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 png = "0.17"
 base64 = "0.22"
 realfft = "3"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 wry = { version = "=0.53.5", default-features = false, features = ["os-webview", "protocol"] }
@@ -32,6 +33,6 @@ windows = { version = "0.61", features = [
   "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Registry", "Win32_System_DataExchange",
   "Win32_System_Memory", "Win32_System_Ole", "Win32_Storage_FileSystem", "Win32_System_WinRT", "Win32_System_LibraryLoader",
-  "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_ProcessStatus"] }
+  "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_ProcessStatus", "Win32_Networking_WinHttp"] }
 
 [build-dependencies]

@@ -2,7 +2,7 @@
 use crate::config::{self, Config};
 use crate::engine::{Live, Msg};
 use crate::win::{hotkeys::Hotkeys, proc, sys};
-use crate::{apps, clips};
+use crate::{apps, clips, update};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -29,6 +29,8 @@ pub struct Core {
     engine_tx: Mutex<Sender<Msg>>,
     apps_tx: Mutex<Sender<apps::Cmd>>,
     clips_tx: Mutex<Sender<clips::Cmd>>,
+    update_tx: Mutex<Sender<update::Cmd>>,
+    update_now: Mutex<Value>,
     ui: OnceLock<Box<dyn Fn(Ui) + Send + Sync>>,
     keys: OnceLock<Hotkeys>,
     pub visible: AtomicBool,
@@ -59,20 +61,49 @@ pub fn preset_eq(cfg: &Config, id: &str) -> Option<EqCfg> {
         });
     }
     let p = presets()["eq"].as_array()?.iter().find(|p| p["id"] == id)?;
-    let bands = if let Some(b) = p.get("bands") {
-        serde_json::from_value::<Vec<Band>>(b.clone()).ok()?
-    } else {
-        let mut b = flat_bands();
-        for (x, g) in b.iter_mut().zip(p["g"].as_array()?) {
-            x.gain = g.as_f64()? as f32;
-        }
-        b
+    let bands = match p["bands"].as_array() {
+        Some(_) => serde_json::from_value::<Vec<Band>>(p["bands"].clone()).ok()?,
+        None => flat_bands(),
     };
-    Some(EqCfg { on: true, preset: id.into(), bands })
+    Some(EqCfg { on: true, preset: id.into(), pre: p["pre"].as_f64().unwrap_or(0.0) as f32, bands })
+}
+
+/// Brings settings from an earlier version up to date.
+pub fn upgrade(mut c: Config) -> Config {
+    if c.version < 2 {
+        // 1.1: the strong isolation is the standard, and knocks are taken out while you talk
+        if c.mic.ai.on && c.mic.ai.mode == "light" {
+            c.mic.ai.mode = "ultra".into();
+            c.mic.ai.strength = c.mic.ai.strength.max(95.0);
+        }
+        if !c.mic.nr.on {
+            c.mic.nr = Default::default();
+        } else {
+            c.mic.nr.impact = c.mic.nr.impact.max(80.0);
+        }
+        c.version = 2;
+    }
+    // a built-in preset that was chosen by name follows its newest tuning
+    let look = c.clone();
+    let fresh = |e: &mut EqCfg| {
+        let id = if e.preset == "g_br" { "g_fps" } else { e.preset.as_str() };
+        if look.presets.iter().any(|p| p.id == id) || id == "custom" {
+            return;
+        }
+        match preset_eq(&look, id) {
+            Some(n) => *e = EqCfg { on: e.on, ..n },
+            None => e.preset = "custom".into(),
+        }
+    };
+    fresh(&mut c.mic.eq);
+    for ch in c.channels.iter_mut() {
+        fresh(&mut ch.fx.eq);
+    }
+    c
 }
 
 impl Core {
-    pub fn new(cfg: Config, live: Arc<Live>, e: Sender<Msg>, a: Sender<apps::Cmd>, c: Sender<clips::Cmd>) -> Arc<Core> {
+    pub fn new(cfg: Config, live: Arc<Live>, e: Sender<Msg>, a: Sender<apps::Cmd>, c: Sender<clips::Cmd>, u: Sender<update::Cmd>) -> Arc<Core> {
         Arc::new(Core {
             cfg: Mutex::new(Arc::new(cfg)),
             changed: Mutex::new(None),
@@ -80,6 +111,8 @@ impl Core {
             engine_tx: Mutex::new(e),
             apps_tx: Mutex::new(a),
             clips_tx: Mutex::new(c),
+            update_tx: Mutex::new(u),
+            update_now: Mutex::new(Value::Null),
             ui: OnceLock::new(),
             keys: OnceLock::new(),
             visible: AtomicBool::new(false),
@@ -114,6 +147,13 @@ impl Core {
     }
     pub fn clips(&self, c: clips::Cmd) {
         let _ = self.clips_tx.lock().unwrap().send(c);
+    }
+    fn update(&self, c: update::Cmd) {
+        let _ = self.update_tx.lock().unwrap().send(c);
+    }
+    pub fn set_update(&self, v: Value) {
+        *self.update_now.lock().unwrap() = v.clone();
+        self.emit(v);
     }
     pub fn ui(&self, u: Ui) {
         if let Some(f) = self.ui.get() {
@@ -276,6 +316,7 @@ impl Core {
             "system": *self.system.lock().unwrap(),
             "apps": *self.apps_now.lock().unwrap(),
             "clip": *self.clip_state.lock().unwrap(),
+            "update": *self.update_now.lock().unwrap(),
             "screens": proc::screens(),
             "busy_keys": *self.busy_keys.lock().unwrap(),
             "dark": sys::apps_use_dark(),
@@ -295,7 +336,9 @@ impl Core {
                 self.visible.store(true, Relaxed);
                 self.emit(self.hello());
                 self.apps(apps::Cmd::Config);
+                self.update(update::Cmd::Look);
             }
+            "update" => self.update(update::Cmd::Install),
             "set" => match config::set_path(&self.config(), &s("path"), m["value"].clone()) {
                 Ok(c) => self.replace(c, false),
                 Err(e) => {
@@ -343,6 +386,7 @@ impl Core {
                     "sound" => sys::open("ms-settings:sound"),
                     "sound_apps" => sys::open("ms-settings:apps-volume"),
                     "mic_privacy" => sys::open("ms-settings:privacy-microphone"),
+                    "releases" => sys::open("https://github.com/jasoom-299/Wazn/releases"),
                     "log" => sys::open(&config::data_dir().to_string_lossy()),
                     _ => {}
                 }
@@ -421,6 +465,7 @@ impl Core {
                         match std::fs::read(f).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok()) {
                             Some(mut c) => {
                                 c.sanitize();
+                                let mut c = upgrade(c);
                                 c.welcomed = true;
                                 me.replace(c, true);
                                 me.emit(json!({"ev": "toast", "text": "imported"}));
@@ -495,5 +540,19 @@ mod tests {
             assert!(preset_eq(&c, m["eq"].as_str().unwrap()).is_some());
             let _: wazn_dsp::cfg::AiCfg = serde_json::from_value(m["ai"].clone()).unwrap();
         }
+    }
+    #[test]
+    fn settings_from_1_0_get_the_improvements() {
+        let mut old: Config = serde_json::from_str(r#"{"version":1,"mic":{"gain":4,"ai":{"on":true,"mode":"light","strength":90},"nr":{"on":false,"background":50,"impact":50},"eq":{"on":true,"preset":"m_clear","bands":[]}}}"#).unwrap();
+        old.sanitize();
+        let c = upgrade(old);
+        assert_eq!((c.mic.gain, c.mic.ai.mode.as_str(), c.mic.nr.on, c.mic.nr.impact, c.mic.nr.background), (4.0, "ultra", true, 80.0, 0.0));
+        assert_eq!(c.mic.eq.bands.len(), 10);
+        // what the person set by hand stays
+        let mut mine: Config = serde_json::from_str(r#"{"version":1,"mic":{"ai":{"on":false},"eq":{"on":true,"preset":"custom","bands":[{"freq":500,"gain":3}]}}}"#).unwrap();
+        mine.sanitize();
+        let c = upgrade(mine);
+        assert!(!c.mic.ai.on && c.mic.eq.bands.len() == 1 && c.version == 2);
+        assert_eq!(upgrade(c.clone()), c);
     }
 }

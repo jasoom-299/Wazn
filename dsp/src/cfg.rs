@@ -41,11 +41,13 @@ pub fn flat_bands() -> Vec<Band> {
 pub struct EqCfg {
     pub on: bool,
     pub preset: String,
+    /// dB that keep a preset as loud as no equaliser at all, so comparing them is fair
+    pub pre: f32,
     pub bands: Vec<Band>,
 }
 impl Default for EqCfg {
     fn default() -> Self {
-        EqCfg { on: true, preset: "flat".into(), bands: flat_bands() }
+        EqCfg { on: true, preset: "flat".into(), pre: 0.0, bands: flat_bands() }
     }
 }
 
@@ -59,7 +61,7 @@ pub struct AiCfg {
 }
 impl Default for AiCfg {
     fn default() -> Self {
-        AiCfg { on: true, mode: "light".into(), strength: 90.0 }
+        AiCfg { on: true, mode: "ultra".into(), strength: 95.0 }
     }
 }
 
@@ -88,7 +90,7 @@ pub struct NrCfg {
 }
 impl Default for NrCfg {
     fn default() -> Self {
-        NrCfg { on: false, background: 50.0, impact: 50.0 }
+        NrCfg { on: true, background: 0.0, impact: 80.0 }
     }
 }
 

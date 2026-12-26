@@ -124,7 +124,7 @@ input[type=range]:disabled{opacity:.4;cursor:default}
 .mix{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;direction:ltr}
 
 /* mic + effects */
-.setups{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border-radius:10px;overflow:hidden;margin:16px 0 18px}
+.setups{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border-radius:10px;overflow:hidden;margin:16px 0 18px}
 .setups button{background:var(--strip);padding:11px 13px;text-align:start;line-height:1.45;display:flex;flex-direction:column;gap:2px}
 .setups button:hover{background:var(--rise)}
 .setups button[aria-pressed=true]{background:var(--act);color:var(--act-ink)}
@@ -149,6 +149,8 @@ input[type=range]:disabled{opacity:.4;cursor:default}
 .chip .x{margin-inline-start:8px;opacity:.6}.chip .x:hover{opacity:1}
 .band{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px;min-height:36px;font-size:13px}
 .band input[type=number]{width:84px;direction:ltr}
+
+.chips .brk{flex-basis:100%;margin-top:4px}
 
 /* clips */
 .clipwrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;height:100%}
@@ -197,10 +199,18 @@ dialog video{width:100%;max-height:58vh;background:#000;border-radius:8px;displa
 #toast.on{opacity:1;transform:none}
 svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px;border:2px solid transparent;background-clip:content-box}
-@media(max-width:1060px){.setups{grid-template-columns:repeat(3,1fr)}.rack{grid-template-columns:repeat(2,minmax(0,1fr))}.unit:nth-child(3){border-inline-start:0}.unit:nth-child(n+3){border-top:1px solid var(--line)}.clipwrap{grid-template-columns:minmax(0,1fr) 280px}.settings{grid-template-columns:1fr}.hear .txt{max-width:200px}}
+@media(max-width:1060px){.setups{grid-template-columns:repeat(4,minmax(0,1fr))}.rack{grid-template-columns:repeat(2,minmax(0,1fr))}.unit:nth-child(3){border-inline-start:0}.unit:nth-child(n+3){border-top:1px solid var(--line)}.clipwrap{grid-template-columns:minmax(0,1fr) 280px}.settings{grid-template-columns:1fr}.hear .txt{max-width:200px}}
 @media(max-height:680px){.apps{height:78px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 select[dir=ltr]{text-align:left}
+#root{transition:filter .25s var(--ease)}
+#root.wait{filter:blur(9px) saturate(.7);pointer-events:none}
+.upd{width:min(430px,90vw);padding:28px 28px 26px}
+.upd::backdrop{background:color-mix(in srgb,var(--desk) 55%,transparent)}
+.upd>div{display:grid;gap:12px}
+.upd .hbar{height:9px;margin-top:4px;--c:var(--good)}
+[dir=rtl] .upd .hbar i{transform-origin:right}
+.btn.big{padding:12px 18px;font-size:16px;margin-top:6px}
 </style></head><body><script>const TEXT={ar:{
 name:"وزن",mixer:"المكسر",mic:"المايك",fx:"المؤثرات",clips:"اللقطات",settings:"الإعدادات",
 game:"اللعبة",chat:"الشات",media:"الميديا",aux:"ثانوي",master:"الكل",
@@ -219,8 +229,8 @@ taps:"ما قدرنا ناخذ صوت: {x}. جرّب تسكّر البرنامج
 move_to:"حطه في",leave:"لا تتحكم فيه",auto:"وزّعه تلقائي",hidden_apps:"برامج ما تتحكم فيها",
 setups:"ضبط جاهز",device:"الجهاز",dev_default:"الأساسي في ويندوز",gain:"قوة الدخول",boost:"رفع الصوت",
 input:"الداخل",output:"الطالع",
-ai:"عزل الصوت AI",ai_light:"خفيف",ai_ultra:"أقوى",strength:"القوة",ai_light_h:"شبه ما ياخذ شي من المعالج",ai_ultra_h:"أنقى، ياخذ حوالي {x}% من المعالج",
-nr:"تقليل الضجيج",background:"الخلفية (مكيف، مراوح)",impact:"الضربات (كيبورد، ماوس)",hits:"ضربات انشالت: {x}",
+ai:"عزل الصوت AI",ai_light:"خفيف",ai_ultra:"أقوى",strength:"القوة",ai_light_h:"شبه ما ياخذ شي من المعالج، بس ضربات الطاولة تنسمع أكثر وأنت تتكلم",ai_ultra_h:"أنقى، ياخذ حوالي {x}% من المعالج",
+nr:"تقليل الضجيج",background:"الخلفية (مكيف، مراوح)",impact:"الضربات (طاولة، كيبورد، ماوس)",impact_ai:"يحتاج عزل الصوت AI يكون شغّال",hits:"ضربات انشالت: {x}",
 gate:"بوابة الضجيج",gate_auto:"تلقائي",threshold:"الحد",depth:"كم تسكّر",hold:"تتم مفتوحة",gate_open:"مفتوحة",gate_shut:"مسكّرة",
 comp:"الكمبريسر",amount:"المستوى",manual:"يدوي",ratio:"النسبة",attack:"الهجوم",release:"الرجوع",makeup:"تعويض",reducing:"ينزّل {x} dB",
 eq:"الإيكولايزر",eq_h:"اسحب النقاط. عجلة الماوس توسّع وتضيّق، وضغطتين ترجّع النقطة للصفر.",
@@ -232,7 +242,7 @@ fx_need_btn:"اختار المخرج الصامت",fx_get:"نزّل Hi-Fi Cable"
 smart:"صوت ذكي",smart_h:"يقرّب الواطي من العالي، ما تفزعك الانفجارات وتسمع الهمس",quiet:"هادي",balanced:"متوازن",loud:"عالي",
 spatial:"صوت محيطي",spatial_h:"يوسّع الصوت حواليك في السماعة",width:"الوسع",distance:"البعد",
 denoise:"عزل أصوات ربعك",denoise_h:"يشيل الإزعاج من مايكات ربعك قبل لا توصلك",
-per_game:"وزنية لكل لعبة",per_game_h:"تتبدل بروحها أول ما تشتغل اللعبة",per_game_none:"شغّل لعبة أول عشان تطلع هني",none:"بدون",
+by_game:"حسب اللعبة",my_presets:"وزنياتك",up_title:"فيه تحديث جديد",up_ver:"نسخة {x}، حجمها {s}",up_h:"إعداداتك ووزنياتك تتم مثل ما هي.",up_now:"حدّث الحين",up_busy:"نحدّث وزن",up_down:"ينزّل… {x}%",up_install:"يثبّت، وبيفتح من جديد بروحه",up_fail:"ما كمل التحديث",up_net:"تأكد من الإنترنت وجرّب مرة ثانية.",up_sum:"الملف وصل ناقص أو متغيّر، فما ثبّتناه. جرّب مرة ثانية.",up_inst:"المثبّت ما كمل. نزّله من الصفحة وشغّله بنفسك.",up_again:"جرّب مرة ثانية",up_page:"صفحة التنزيل",up_skip:"افتح وزن بدون تحديث",per_game:"وزنية لكل لعبة",per_game_h:"تتبدل بروحها أول ما تشتغل اللعبة",per_game_none:"شغّل لعبة أول عشان تطلع هني",none:"بدون",
 clip_on:"احفظ آخر اللحظات",clip_off_t:"التسييف مطفي",clip_off_h:"شغّله ووزن يحتفظ بآخر الوقت في الذاكرة. ما ينكتب شي على القرص إلا إذا ضغطت.",
 clip_wait_t:"ينتظر لعبة",clip_wait_h:"أول ما تشتغل لعبة يبدأ بروحه.",clip_ready:"جاهز، عنده آخر {x}",clip_start:"يبدأ الحين",clip_test:"يختبر كرت الشاشة",
 clip_rec:"يسجّل {x}",save_last:"سيّف آخر {x}",record:"ابدأ تسجيل",stop_rec:"وقّف التسجيل",
@@ -270,8 +280,8 @@ taps:"Could not pick up sound from: {x}. Try closing and reopening it.",
 move_to:"Put it in",leave:"Leave it alone",auto:"Place automatically",hidden_apps:"Programs left alone",
 setups:"Ready-made setups",device:"Device",dev_default:"Windows default",gain:"Input gain",boost:"Boost",
 input:"In",output:"Out",
-ai:"AI voice isolation",ai_light:"Light",ai_ultra:"Strong",strength:"Strength",ai_light_h:"Uses next to no processor time",ai_ultra_h:"Cleaner, uses about {x}% of the processor",
-nr:"Noise reduction",background:"Background (AC, fans)",impact:"Impact (keys, mouse)",hits:"Knocks removed: {x}",
+ai:"AI voice isolation",ai_light:"Light",ai_ultra:"Strong",strength:"Strength",ai_light_h:"Uses next to no processor time, but desk knocks come through more while you talk",ai_ultra_h:"Cleaner, uses about {x}% of the processor",
+nr:"Noise reduction",background:"Background (AC, fans)",impact:"Impact (desk, keys, mouse)",impact_ai:"Needs AI voice isolation to be on",hits:"Knocks removed: {x}",
 gate:"Noise gate",gate_auto:"Automatic",threshold:"Threshold",depth:"How far it closes",hold:"Stays open for",gate_open:"Open",gate_shut:"Closed",
 comp:"Compressor",amount:"Amount",manual:"Manual",ratio:"Ratio",attack:"Attack",release:"Release",makeup:"Make-up",reducing:"Taking off {x} dB",
 eq:"Equaliser",eq_h:"Drag the points. The mouse wheel changes the width, a double click sets a point back to zero.",
@@ -283,7 +293,7 @@ fx_need_btn:"Choose the silent output",fx_get:"Get Hi-Fi Cable",fx_new:"The firs
 smart:"Smart volume",smart_h:"Brings quiet and loud closer: no scares, no missed whispers",quiet:"Quiet",balanced:"Balanced",loud:"Loud",
 spatial:"Spatial sound",spatial_h:"Opens the sound up around you in headphones",width:"Width",distance:"Distance",
 denoise:"Clean up friends’ voices",denoise_h:"Removes noise from your friends’ microphones before you hear it",
-per_game:"A preset for each game",per_game_h:"Switches by itself when the game starts",per_game_none:"Start a game and it appears here",none:"None",
+by_game:"By game",my_presets:"Your presets",up_title:"There is an update",up_ver:"Version {x}, {s}",up_h:"Your settings and presets stay as they are.",up_now:"Update now",up_busy:"Updating Wazn",up_down:"Downloading… {x}%",up_install:"Installing, Wazn opens again by itself",up_fail:"The update did not finish",up_net:"Check your internet and try again.",up_sum:"The file arrived incomplete or changed, so it was not installed. Try again.",up_inst:"The installer did not finish. Download it from the page and run it yourself.",up_again:"Try again",up_page:"Download page",up_skip:"Open Wazn without updating",per_game:"A preset for each game",per_game_h:"Switches by itself when the game starts",per_game_none:"Start a game and it appears here",none:"None",
 clip_on:"Keep the last moments",clip_off_t:"Clip saving is off",clip_off_h:"Turn it on and Wazn keeps the last moments in memory. Nothing is written to disk until you press the key.",
 clip_wait_t:"Waiting for a game",clip_wait_h:"It starts by itself when a game does.",clip_ready:"Ready, holding the last {x}",clip_start:"Starting",clip_test:"Testing the graphics card",
 clip_rec:"Recording {x}",save_last:"Save the last {x}",record:"Start recording",stop_rec:"Stop recording",
@@ -567,7 +577,7 @@ function mic(){
         h("div",{style:"margin-bottom:8px"},seg("mic.ai.mode",[["light",t("ai_light")],["ultra",t("ai_ultra")]])),
         slide("mic.ai.strength",t("strength"),0,100,"%"),
         h("p",{class:"small soft"},m.ai.mode==="ultra"?t("ai_ultra_h",{x:cost}):t("ai_light_h"))),
-      unit("mic.nr.on",t("nr"),null,slide("mic.nr.background",t("background"),0,100,"%"),slide("mic.nr.impact",t("impact"),0,100,"%"),hits),
+      unit("mic.nr.on",t("nr"),null,slide("mic.nr.background",t("background"),0,100,"%"),slide("mic.nr.impact",t("impact"),0,100,"%",{disabled:!m.ai.on}),m.ai.on?hits:h("p",{class:"small soft"},t("impact_ai"))),
       unit("mic.gate.on",t("gate"),gs,
         h("div",{class:"row",style:"margin-bottom:8px;min-height:28px"},h("span",{class:"grow small soft"},t("gate_auto")),sw("mic.gate.auto",t("gate_auto"))),
         slide("mic.gate.threshold",t("threshold"),-80,-10,"dB",{disabled:m.gate.auto}),slide("mic.gate.depth",t("depth"),6,80,"dB"),slide("mic.gate.hold",t("hold"),0,600,"ms",{step:10})),
@@ -597,8 +607,8 @@ const FREQ=[32,64,125,250,500,1000,2000,4000,8000,16000];
 function eqOf(id){
   const mine=C.presets.find(p=>p.id===id);if(mine?.eq)return{...structuredClone(mine.eq),on:true,preset:id};
   const p=S.presets.eq.find(p=>p.id===id);
-  const bands=p.bands?structuredClone(p.bands):p.g.map((g,i)=>({kind:i===0?"lowshelf":i===9?"highshelf":"peak",freq:FREQ[i],gain:g,q:i===0||i===9?.7:1.2,on:true}));
-  return{on:true,preset:id,bands};
+  const bands=p.bands?structuredClone(p.bands):FREQ.map((f,i)=>({kind:i===0?"lowshelf":i===9?"highshelf":"peak",freq:f,gain:0,q:i===0||i===9?.7:1.2,on:true}));
+  return{on:true,preset:id,pre:p.pre||0,bands};
 }
 function mag(b,f){ // the same filter shapes the audio thread uses
   if(!b.on)return 0;
@@ -660,9 +670,9 @@ function eqPanel(path,who,spec){
   };
   if(spec)ticks.push(m=>{if(m.s){bars=m.s;paint()}});
   requestAnimationFrame(paint);new ResizeObserver(paint).observe(box);info();
-  const opts=[...S.presets.eq.filter(p=>p.for.includes(who)).map(p=>({id:p.id,l:C.lang==="ar"?p.ar:p.en})),...C.presets.filter(p=>p.kind==="eq").map(p=>({id:p.id,l:p.name,mine:1}))];
+  const opts=[...S.presets.eq.filter(p=>p.for.includes(who)).map(p=>({id:p.id,l:C.lang==="ar"?p.ar:p.en,game:who==="game"&&p.ar===p.en})),...C.presets.filter(p=>p.kind==="eq").map(p=>({id:p.id,l:p.name,mine:1}))];
   return h("section",{style:`--c:${color}`},
-    h("div",{class:"row wrap",style:"margin-bottom:10px"},h("h2",{},t("eq")),h("div",{class:"chips grow"},opts.map(o=>h("button",{class:"chip","aria-pressed":String(e.preset===o.id),onclick:()=>{band=-1;set(path,eqOf(o.id))}},o.l,o.mine?h("span",{class:"x",title:t("delete"),role:"button",onclick:v=>{v.stopPropagation();dropPreset(o.id)}},"×"):null)),
+    h("div",{class:"row wrap",style:"margin-bottom:10px"},h("h2",{},t("eq")),h("div",{class:"chips grow"},opts.map((o,i)=>[o.game&&!opts[i-1]?.game?h("span",{class:"brk small soft"},t("by_game")):o.mine&&opts[i-1]&&!opts[i-1].mine?h("span",{class:"brk small soft"},t("my_presets")):null,h("button",{class:"chip","aria-pressed":String(e.preset===o.id),onclick:()=>{band=-1;set(path,eqOf(o.id))}},o.l,o.mine?h("span",{class:"x",title:t("delete"),role:"button",onclick:v=>{v.stopPropagation();dropPreset(o.id)}},"×"):null)]),
       e.preset==="custom"?h("button",{class:"chip","aria-pressed":"true"},t("custom")):null),
       btn(t("save_preset"),()=>savePreset(path,who),"line"),sw(path+".on",t("eq"))),
     box,bandEl);
@@ -835,6 +845,28 @@ function welcome(){
 }
 let welTick=null;
 
+/* ---------- update: the page waits, blurred, until the new version is in ---------- */
+let upd=null,updBody=null;
+function update(u){
+  if(!u||!u.state)return;
+  S.update=u;
+  if(!upd){
+    wel?.close();for(const d of[...dialogs])d.close();document.querySelector(".menu")?.remove();
+    updBody=h("div");upd=h("dialog",{class:"upd","aria-label":t("up_title")},updBody);
+    upd.addEventListener("cancel",e=>e.preventDefault());upd.addEventListener("keydown",e=>{if(e.key==="Escape")e.preventDefault()});
+    root_.classList.add("wait");app.append(upd);upd.showModal();
+  }
+  const go_=()=>{send({cmd:"update"});update({...u,state:"downloading",pct:0})},v=t("up_ver",{x:u.version,s:size(u.size||0)});
+  const busy=u.state==="downloading"||u.state==="installing",pct=u.state==="installing"?100:u.pct||0;
+  if(busy&&updBody.dataset.s==="busy"){updBody.querySelector(".hbar i").style.transform=`scaleX(${pct/100})`;updBody.querySelector(".st").textContent=u.state==="installing"?t("up_install"):t("up_down",{x:pct});return}
+  updBody.dataset.s=busy?"busy":u.state;
+  updBody.replaceChildren(...(busy?[h("h1",{},t("up_busy")),h("p",{class:"soft st"},u.state==="installing"?t("up_install"):t("up_down",{x:pct})),h("div",{class:"hbar"},h("i",{style:`transform:scaleX(${pct/100})`}))]
+    :u.state==="failed"?[h("h1",{},t("up_fail")),h("p",{class:"soft"},t(u.why==="checksum"?"up_sum":u.why==="install"?"up_inst":"up_net")),h("div",{class:"row wrap"},btn(t("up_again"),go_,"main"),btn(t("up_page"),()=>send({cmd:"open",what:"releases"})),btn(t("up_skip"),closeUpdate,"line"))]
+    :[h("h1",{},t("up_title")),h("p",{class:"soft"},v),h("p",{class:"small faint"},t("up_h")),btn(t("up_now"),go_,"main big")]));
+  updBody.querySelector("button")?.focus({focusVisible:false});
+}
+function closeUpdate(){upd?.remove();upd=null;root_.classList.remove("wait");S.update=null}
+
 /* ---------- dialogs, menus, toasts ---------- */
 const dialogs=[];
 function dialog(...kids){
@@ -863,7 +895,8 @@ window.W={on(m){
   if(!S&&m.ev!=="hello")return;
   switch(m.ev){
     case"m":L.meters=m;paintMeters();welTick&&welTick(m);break;
-    case"hello":S=m;C=m.config;L.apps=m.apps||[];draw();if(!C.welcomed)welcome();break;
+    case"hello":S=m;C=m.config;L.apps=m.apps||[];draw();if(m.update?.state)update(m.update.state==="failed"?{...m.update,state:"available"}:m.update);else if(!C.welcomed)welcome();break;
+    case"update":update(m);break;
     case"config":C=m.config;draw();break;
     case"system":{const had=!!cable();S.system=m;draw();if(!had&&cable()&&wel?.open)welcome();break}
     case"apps":L.apps=m.apps;if(page==="mixer"||page==="fx")draw();break;

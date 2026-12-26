@@ -3957,13 +3957,14 @@ dependencies = [
 
 [[package]]
 name = "wazn"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64",
  "png",
  "realfft",
  "serde",
  "serde_json",
+ "sha2",
  "tao",
  "tray-icon",
  "wazn-dsp",

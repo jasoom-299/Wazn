@@ -2,7 +2,7 @@ use crate::ai::Isolator;
 use crate::cfg::{AiCfg, FxCfg, MicCfg};
 use crate::dynamics::{Compressor, Gate, Leveler, Limiter};
 use crate::eq::Eq;
-use crate::reduce::{Background, Impact};
+use crate::reduce::{Background, Knock};
 use crate::spatial::Spatial;
 use crate::{db_to_lin, lin_to_db, peak, rms, BLOCK};
 
@@ -21,7 +21,7 @@ pub struct MicMeters {
 pub struct MicChain {
     gain: f32,
     out_gain: f32,
-    impact: Impact,
+    knock: Knock,
     background: Background,
     ai: Isolator,
     gate: Gate,
@@ -38,7 +38,7 @@ impl Default for MicChain {
         MicChain {
             gain: 1.0,
             out_gain: 1.0,
-            impact: Default::default(),
+            knock: Default::default(),
             background: Default::default(),
             ai: Default::default(),
             gate: Default::default(),
@@ -66,7 +66,7 @@ fn ramp(x: &mut [f32], from: &mut f32, to: f32) {
 impl MicChain {
     /// Call when the settings changed.
     pub fn configure(&mut self, c: &MicCfg) {
-        self.eq.set(c.eq.on, &c.eq.bands);
+        self.eq.set(c.eq.on, c.eq.pre, &c.eq.bands);
     }
 
     /// `x` is one mono block. After this it is the voice that others hear.
@@ -81,13 +81,12 @@ impl MicChain {
         self.meters.input = peak(x);
         let lvl = lin_to_db(rms(x));
 
-        if c.nr.on {
-            if c.nr.impact > 0.0 {
-                self.impact.process(c.nr.impact, self.voice, x);
-            }
-            if c.nr.background > 0.0 {
-                self.background.process(c.nr.background, x);
-            }
+        if c.nr.on && c.nr.background > 0.0 {
+            self.background.process(c.nr.background, x);
+        }
+        let knocks = c.nr.on && c.nr.impact > 0.0 && c.ai.on;
+        if knocks {
+            self.knock.before(x);
         }
         match self.ai.process(&c.ai, x) {
             Some(v) => self.voice = v,
@@ -102,6 +101,10 @@ impl MicChain {
                 self.voice = ((self.loud as f32 - 4.0) / 6.0).clamp(0.0, 1.0);
             }
         }
+        if knocks {
+            let (delay, leak) = self.ai.traits();
+            self.knock.process(c.nr.impact, delay, leak, x);
+        }
         self.gate.process(&c.gate, x);
         self.eq.process(&mut [x]);
         self.comp.process(&c.comp, x);
@@ -113,7 +116,7 @@ impl MicChain {
         self.meters.gate_open = self.gate.is_open();
         self.meters.gate_threshold = self.gate.threshold_now;
         self.meters.reduction = self.comp.reduction_db;
-        self.meters.hits = self.impact.hits;
+        self.meters.hits = self.knock.hits;
     }
 }
 
@@ -144,7 +147,7 @@ impl Default for FxChain {
 }
 impl FxChain {
     pub fn configure(&mut self, c: &FxCfg) {
-        self.eq.set(c.eq.on, &c.eq.bands);
+        self.eq.set(c.eq.on, c.eq.pre, &c.eq.bands);
     }
     pub fn process(&mut self, c: &FxCfg, l: &mut [f32], r: &mut [f32]) {
         if c.denoise {

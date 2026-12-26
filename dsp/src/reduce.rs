@@ -1,5 +1,4 @@
-use crate::dynamics::Delay;
-use crate::{coef, db_to_lin, BLOCK, SR};
+use crate::{coef, db_to_lin, BLOCK};
 use realfft::{num_complex::Complex32, ComplexToReal, RealFftPlanner, RealToComplex};
 use std::sync::Arc;
 
@@ -132,73 +131,158 @@ impl Background {
     }
 }
 
-/// Short knocks (keyboard, mouse, desk bumps): finds sudden bursts and ducks them for a moment.
-/// Adds 5 ms of delay.
-pub struct Impact {
-    delay: Delay,
-    lp: f32,
-    lp_d: f32,
-    fast: f32,
-    slow: f32,
-    lowfast: f32,
-    lowslow: f32,
-    hold: usize,
-    g: f32,
+/// Knocks on the desk, keys and mouse clicks, also in the middle of a word.
+///
+/// The voice network already splits the sound into "voice" and "the rest". A knock is a sudden jump
+/// in the rest, and a known share of it always leaks into the voice. While a knock lasts, that share
+/// is worked out from the rest and taken out of the voice, frequency by frequency. Where the voice is
+/// stronger than the leak it passes untouched. Adds 5 ms of delay.
+pub struct Knock {
+    fwd: Arc<dyn RealToComplex<f32>>,
+    inv: Arc<dyn ComplexToReal<f32>>,
+    win: Vec<f32>,
+    dry: std::collections::VecDeque<f32>,
+    voice_prev: Vec<f32>,
+    rest_prev: Vec<f32>,
+    overlap: Vec<f32>,
+    ta: Vec<f32>,
+    tb: Vec<f32>,
+    sa: Vec<Complex32>,
+    sb: Vec<Complex32>,
+    scratch_f: Vec<Complex32>,
+    scratch_i: Vec<Complex32>,
+    rest_pow: Vec<f32>,
+    gain: Vec<f32>,
+    slow: [f32; BANDS],
+    hold: [u32; BANDS],
+    calm: u32,
+    last: u32,
     pub hits: u32,
 }
-impl Default for Impact {
+const KH: usize = 240;
+const KN: usize = KH * 2;
+const KB: usize = KN / 2 + 1;
+const BANDS: usize = 3;
+fn band_of(k: usize) -> usize {
+    // 100 Hz per bin: thump, body, click
+    if k < 5 { 0 } else if k < 25 { 1 } else { 2 }
+}
+impl Default for Knock {
     fn default() -> Self {
-        Impact { delay: Delay::new(240), lp: 0.0, lp_d: 0.0, fast: 0.0, slow: 0.0, lowfast: 0.0, lowslow: 0.0, hold: 0, g: 1.0, hits: 0 }
+        let mut p = RealFftPlanner::<f32>::new();
+        let fwd = p.plan_fft_forward(KN);
+        let inv = p.plan_fft_inverse(KN);
+        Knock {
+            scratch_f: fwd.make_scratch_vec(),
+            scratch_i: inv.make_scratch_vec(),
+            fwd,
+            inv,
+            win: (0..KN).map(|i| (std::f32::consts::PI * (i as f32 + 0.5) / KN as f32).sin()).collect(),
+            dry: Default::default(),
+            voice_prev: vec![0.0; KH],
+            rest_prev: vec![0.0; KH],
+            overlap: vec![0.0; KH],
+            ta: vec![0.0; KN],
+            tb: vec![0.0; KN],
+            sa: vec![Complex32::default(); KB],
+            sb: vec![Complex32::default(); KB],
+            rest_pow: vec![0.0; KB],
+            gain: vec![1.0; KB],
+            slow: [1e-9; BANDS],
+            hold: [0; BANDS],
+            calm: 99,
+            last: 99,
+            hits: 0,
+        }
     }
 }
-impl Impact {
-    /// `voice`: how sure we are that someone is speaking right now, 0..1.
-    pub fn process(&mut self, amount: f32, voice: f32, x: &mut [f32]) {
-        let fs = SR as f32;
+impl Knock {
+    /// Remember the sound as it was before the network.
+    pub fn before(&mut self, x: &[f32]) {
+        self.dry.extend(x.iter());
+        while self.dry.len() > 48 * 200 {
+            self.dry.pop_front();
+        }
+    }
+    /// `delay`: how many samples late the network answers. `leak`: share of a knock it lets through.
+    pub fn process(&mut self, amount: f32, delay: usize, leak: f32, x: &mut [f32]) {
         let a = (amount / 100.0).clamp(0.0, 1.0);
-        let thr = 14.0 - 6.0 * a; // dB jump that counts as a knock
-        let ratio = 10f32.powf(thr / 10.0);
-        let voice = voice.clamp(0.0, 1.0);
-        // while someone is speaking stay gentle, otherwise t and k sounds would suffer
-        let depth = db_to_lin(-(8.0 + 26.0 * a) * (1.0 - 0.75 * voice));
-        let xo = 1.0 - coef(1000.0 / (2.0 * std::f32::consts::PI * 1300.0), fs);
-        let fa = coef(0.25, fs);
-        let fr = coef(6.0, fs);
-        let sa = coef(35.0, fs);
-        let sr = coef(180.0, fs);
-        let ga = coef(0.6, fs);
-        let gr = coef(22.0, fs);
-        let hold = (0.028 * fs) as usize;
-        for v in x.iter_mut() {
-            let inp = *v;
-            self.lp += (inp - self.lp) * xo;
-            let hi = inp - self.lp;
-            let ph = hi * hi;
-            let pl = self.lp * self.lp;
-            self.fast = ph + (self.fast - ph) * if ph > self.fast { fa } else { fr };
-            self.lowfast = pl + (self.lowfast - pl) * if pl > self.lowfast { fa } else { fr };
-            let is_hit = (self.fast > self.slow * ratio && self.fast > 2.5e-6) || (self.lowfast > self.lowslow * ratio * 2.5 && self.lowfast > 4e-5 && voice < 0.4);
-            self.slow = ph + (self.slow - ph) * if ph > self.slow { sa } else { sr };
-            self.lowslow = pl + (self.lowslow - pl) * if pl > self.lowslow { sa } else { sr };
-            if is_hit && a > 0.0 {
-                if self.hold == 0 {
+        let have = self.dry.len();
+        let need = delay + x.len();
+        let floor = db_to_lin(-8.0 - 28.0 * a);
+        let leak = leak * (0.4 + 0.6 * a);
+        for (h, hop) in x.chunks_exact_mut(KH).enumerate() {
+            for i in 0..KH {
+                let at = h * KH + i;
+                let d = if have >= need { self.dry[have - need + at] } else { 0.0 };
+                let r = if have >= need { d - hop[i] } else { 0.0 };
+                self.ta[i] = self.voice_prev[i] * self.win[i];
+                self.ta[i + KH] = hop[i] * self.win[i + KH];
+                self.tb[i] = self.rest_prev[i] * self.win[i];
+                self.tb[i + KH] = r * self.win[i + KH];
+                self.voice_prev[i] = hop[i];
+                self.rest_prev[i] = r;
+            }
+            let _ = self.fwd.process_with_scratch(&mut self.ta, &mut self.sa, &mut self.scratch_f);
+            let _ = self.fwd.process_with_scratch(&mut self.tb, &mut self.sb, &mut self.scratch_f);
+            let mut e = [1e-9f32; BANDS];
+            let mut voice = 0.0f32;
+            for k in 0..KB {
+                let p = self.sb[k].norm_sqr();
+                // a knock rings on: follow it down no faster than about 25 dB in 50 ms
+                self.rest_pow[k] = p.max(self.rest_pow[k] * 0.56);
+                e[band_of(k)] += p;
+                voice += self.sa[k].norm_sqr();
+            }
+            let mut new = false;
+            for b in 0..BANDS {
+                let j = e[b] / self.slow[b];
+                if j > 4.0 && e[b] > 0.02 {
+                    new |= self.hold[b] == 0;
+                    self.hold[b] = 16; // 80 ms
+                } else {
+                    self.hold[b] = self.hold[b].saturating_sub(1);
+                }
+                let up = coef(400.0, 200.0);
+                let down = coef(60.0, 200.0);
+                self.slow[b] = e[b] + (self.slow[b] - e[b]) * if e[b] > self.slow[b] { up } else { down };
+                self.slow[b] = self.slow[b].max(1e-9);
+            }
+            self.calm = self.calm.saturating_add(1);
+            // for the counter only: small leftovers of ordinary speech are not knocks
+            let all: f32 = e.iter().sum();
+            if (new || self.calm < 4) && all > 1.0 && all > voice * 0.5 {
+                if self.last > 30 {
                     self.hits += 1;
                 }
-                self.hold = hold;
+                self.last = 0;
             }
-            let target = if self.hold > 0 {
-                self.hold -= 1;
-                depth
-            } else {
-                1.0
-            };
-            self.g = target + (self.g - target) * if target < self.g { ga } else { gr };
-            let d = self.delay.step(inp);
-            self.lp_d += (d - self.lp_d) * xo;
-            let dh = d - self.lp_d;
-            // the low part of a knock is ducked too, but less when there is a voice under it
-            let gl = self.g + (1.0 - self.g) * voice;
-            *v = self.lp_d * gl + dh * self.g;
+            self.last = self.last.saturating_add(1);
+            if new {
+                self.calm = 0;
+            }
+            for k in 0..KB {
+                let want = if self.hold[band_of(k)] > 0 && a > 0.0 {
+                    let v = self.sa[k].norm_sqr() + 1e-12;
+                    let l = leak * leak * self.rest_pow[k];
+                    ((v - l).max(0.0) / v).sqrt().max(floor)
+                } else {
+                    1.0
+                };
+                self.gain[k] = if want < self.gain[k] { want } else { self.gain[k] + (want - self.gain[k]) * 0.35 };
+            }
+            for k in 0..KB {
+                let g = 0.25 * self.gain[k.saturating_sub(1)] + 0.5 * self.gain[k] + 0.25 * self.gain[(k + 1).min(KB - 1)];
+                self.sa[k] *= g;
+            }
+            self.sa[0].im = 0.0;
+            self.sa[KB - 1].im = 0.0;
+            let _ = self.inv.process_with_scratch(&mut self.sa, &mut self.ta, &mut self.scratch_i);
+            let norm = 1.0 / KN as f32;
+            for i in 0..KH {
+                hop[i] = self.overlap[i] + self.ta[i] * self.win[i] * norm;
+                self.overlap[i] = self.ta[i + KH] * self.win[i + KH] * norm;
+            }
         }
     }
 }

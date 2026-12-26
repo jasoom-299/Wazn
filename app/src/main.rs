@@ -8,6 +8,7 @@ mod core;
 mod engine;
 mod host;
 mod spectrum;
+mod update;
 mod web;
 mod win;
 
@@ -63,13 +64,14 @@ fn main() {
         m
     };
 
-    let cfg = config::load();
+    let cfg = core::upgrade(config::load());
     let hidden = has("--hidden") && cfg.welcomed;
     let live = Arc::new(engine::Live::default());
     let (etx, erx) = channel();
     let (atx, arx) = channel();
     let (ctx, crx) = channel();
-    let core = core::Core::new(cfg, live.clone(), etx, atx, ctx);
+    let (utx, urx) = channel();
+    let core = core::Core::new(cfg, live.clone(), etx, atx, ctx, utx);
 
     let (gone_tx, gone_rx) = channel();
     engine::spawn(erx, live, gone_tx);
@@ -97,6 +99,10 @@ fn main() {
     {
         let c = core.clone();
         let _ = std::thread::Builder::new().name("clips".into()).spawn(move || clips::Clipper::new(c).run(crx));
+    }
+    {
+        let c = core.clone();
+        let _ = std::thread::Builder::new().name("update".into()).spawn(move || update::run(c, urx));
     }
     core.set_keys(win::hotkeys::spawn(core.clone()));
     host::run(core, hidden);

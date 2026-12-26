@@ -126,6 +126,16 @@ impl Isolator {
         false
     }
 
+    /// How many samples late the running network answers, and which share of a knock it lets through.
+    pub fn traits(&self) -> (usize, f32) {
+        match &self.net {
+            Net::Off => (0, 0.0),
+            Net::Light(_) => (BLOCK, 0.9),
+            #[cfg(feature = "ultra")]
+            Net::Ultra(_) => (BLOCK * 3, 0.45),
+        }
+    }
+
     /// Returns the voice probability 0..1, or None when the isolation is off.
     pub fn process(&mut self, c: &AiCfg, x: &mut [f32]) -> Option<f32> {
         if !c.on {

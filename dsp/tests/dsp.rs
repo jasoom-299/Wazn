@@ -74,7 +74,7 @@ fn eq_matches_its_drawn_curve() {
     let mut worst = 0.0f32;
     for f in [40.0f32, 125.0, 300.0, 1000.0, 2000.0, 5000.0, 12000.0] {
         let mut e = eq::Eq::new();
-        e.set(true, &bands);
+        e.set(true, 0.0, &bands);
         let x: Vec<f32> = (0..48000).map(|i| 0.1 * (2.0 * std::f32::consts::PI * f * i as f32 / 48000.0).sin()).collect();
         let y = run(&x, |b| e.process(&mut [b]));
         let got = db(rms(&y[24000..]) / rms(&x[24000..]));
@@ -176,27 +176,68 @@ fn steady_background_goes_down_voice_stays() {
     assert!(drop < -18.0 && s1 > s0 + 2.0);
 }
 
-#[test]
-fn key_clicks_are_ducked_voice_is_kept() {
-    let n = 48000 * 4;
+/// A desk knock: a dull thump, the ring of the board and a short click.
+fn knock_track(n: usize, every: usize, peak_to: f32) -> Vec<f32> {
     let nz = noise(n, 77);
     let mut x = vec![0.0f32; n];
-    for k in 0..16 {
-        let at = 6000 + k * 11000;
-        for i in 0..900 {
-            x[at + i] += nz[at + i] * 0.25 * (-(i as f32) / 160.0).exp();
+    let mut at = 7000;
+    let mut k = 0;
+    while at + 9000 < n {
+        let f = [95.0f32, 130.0, 170.0][k % 3];
+        for i in 0..8000 {
+            let t = i as f32 / 48000.0;
+            let w = 2.0 * std::f32::consts::PI * t;
+            x[at + i] += (w * f).sin() * (-t * 38.0).exp() + 0.5 * (w * f * 4.3).sin() * (-t * 60.0).exp() + 0.7 * nz[at + i] * (-t * 420.0).exp();
         }
+        at += every;
+        k += 1;
     }
-    let quiet: Vec<f32> = x.iter().zip(noise(n, 3)).map(|(a, b)| a + b * 0.0008).collect();
-    let mut im = reduce::Impact::default();
-    let y = run(&quiet, |b| im.process(80.0, 0.0, b));
-    let drop = db(rms(&y)) - db(rms(&quiet));
+    let p = peak(&x);
+    x.iter().map(|v| v / p * peak_to).collect()
+}
+#[test]
+fn desk_knocks_disappear_even_while_talking() {
     let clean = wav("clean_freesound_33711.wav");
-    let mut im2 = reduce::Impact::default();
-    let v = run(&clean, |b| im2.process(80.0, 0.95, b));
-    let (s, _) = sisdr(&clean, &v);
-    println!("impact: clicks {drop:.1} dB, {} of 16 found, voice kept at {s:.1} dB SDR", im.hits);
-    assert!(drop < -12.0 && im.hits == 16 && s > 14.0);
+    let clean = &clean[..480_000];
+    let knocks = knock_track(clean.len(), 21_000, 0.35);
+    let mix: Vec<f32> = clean.iter().zip(&knocks).map(|(a, b)| a + b).collect();
+    let go = |mode: &str, impact: f32, x: &[f32]| {
+        let mut c = MicCfg::default();
+        c.comp.on = false;
+        c.ai = AiCfg { on: true, mode: mode.into(), strength: 100.0 };
+        c.nr = NrCfg { on: impact > 0.0, background: 0.0, impact };
+        let mut m = MicChain::default();
+        m.configure(&c);
+        for _ in 0..150 {
+            m.process(&c, &mut vec![0.0; BLOCK]);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let mut y = x.to_vec();
+        y.extend(vec![0.0; 4800]);
+        for b in y.chunks_exact_mut(BLOCK) {
+            m.process(&c, b);
+        }
+        (y, m.meters.hits)
+    };
+    // extra energy that the knocks add to what friends hear, against the energy of the knocks
+    let heard = |mode: &str, impact: f32| {
+        let (a, hits) = go(mode, impact, &mix);
+        let (b, false_hits) = go(mode, impact, clean);
+        let (mut more, mut all) = (0.0f32, 0.0f32);
+        for i in 0..clean.len() / 960 {
+            let r = i * 960..(i + 1) * 960;
+            more += (rms(&a[r.clone()]).powi(2) - rms(&b[r.clone()]).powi(2)).max(0.0);
+            all += rms(&knocks[r]).powi(2);
+        }
+        let v = sisdr(clean, &b).0;
+        println!("knocks over speech, {mode} impact {impact}: {:.1} dB, voice kept {v:.1} dB, counted {hits} (no knocks: {false_hits})", 10.0 * (more / all).log10());
+        (10.0 * (more / all).log10(), v, hits, false_hits)
+    };
+    let old = heard("light", 0.0);
+    let light = heard("light", 80.0);
+    let ultra = heard("ultra", 80.0);
+    assert!(light.0 < old.0 - 1.0 && ultra.0 < -14.0 && ultra.1 > 30.0);
+    assert!(ultra.2 >= 10 && ultra.3 <= 3);
 }
 
 #[test]

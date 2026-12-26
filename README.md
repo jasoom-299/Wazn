@@ -16,7 +16,8 @@
 - **ربعي يسمعون:** تختار أي قناة توصل لربعك مع صوتك، بفيدر ثاني ما يغيّر الصوت عندك. وصوتها ينزل عندهم وأنت تتكلم.
 - **المايك:** عزل صوت بالذكاء الاصطناعي بمستويين، وتقليل ضجيج الخلفية والضربات، وبوابة ضجيج، وكمبريسر، وإيكولايزر، ووزنيات جاهزة وتحفظ وزنياتك.
 - **اللقطات:** يحتفظ بآخر الوقت في الذاكرة ويسيّفه لما تضغط `Alt+F8`. تختار المدة والجودة والفريمات والمكان.
-- **مؤثرات القنوات:** إيكولايزر وصوت ذكي وصوت محيطي، ووزنية لكل لعبة.
+- **مؤثرات القنوات:** إيكولايزر وصوت ذكي وصوت محيطي، ووزنيات جاهزة لأشهر الألعاب.
+- **التحديث:** لما تفتح البرنامج وفيه نسخة أجدد، يطلب منك تحدّث، وبضغطة وحدة ينزّلها ويثبّتها.
 
 ![ضبط المايك](docs/microphone.png)
 
@@ -34,7 +35,7 @@
 
 ## الخصوصية
 
-المعالجة كلها على جهازك. البرنامج ما يرسل صوتك ولا لقطاتك ولا أي بيانات لأي مكان، وما يحتاج حساب.
+المعالجة كلها على جهازك. البرنامج ما يرسل صوتك ولا لقطاتك لأي مكان، وما يحتاج حساب. الاتصال الوحيد بالإنترنت إنه يشوف صفحة التنزيل هني في GitHub إذا فيه نسخة أجدد.
 
 </div>
 
@@ -52,11 +53,12 @@ A sound mixer for Windows with a microphone studio and a clip saver. Free, in Ar
 - **Friends hear:** choose which channels reach your friends along with your voice, on a second fader that never changes what you hear. It can drop while you talk.
 - **Microphone:** two levels of AI voice isolation, background and impact noise reduction, noise gate, compressor, equaliser and presets.
 - **Clips:** keeps the last moments in memory and saves them with `Alt+F8`.
-- **Channel effects:** equaliser, smart volume, spatial sound, and a preset for each game.
+- **Channel effects:** equaliser, smart volume, spatial sound, and presets for popular games.
+- **Updates:** when a newer version is out, Wazn asks for it as you open it and installs it with one click.
 
 **You need** 64-bit Windows 10 (version 2004 or later) or Windows 11, and the free [VB-CABLE](https://vb-audio.com/Cable/) for friends to hear your processed voice. Channel effects also need a sound output you do not use, such as Steam Streaming Speakers.
 
-The program is not code-signed, so Windows shows a warning the first time. All processing happens on your computer: nothing is sent anywhere and no account is needed.
+The program is not code-signed, so Windows shows a warning the first time. All processing happens on your computer: your voice and clips are never sent anywhere and no account is needed. The only connection Wazn makes is to look at this project's release page on GitHub for a newer version.
 
 ## Building
 
@@ -65,6 +67,7 @@ The program is not code-signed, so Windows shows a warning the first time. All p
 | `dsp/` | sound processing, no Windows code |
 | `app/` | the program: WASAPI, routing, shortcuts, clips, tray, window |
 | `ui/src/` | the interface; `python3 ui/src/build.py` writes `ui/index.html` |
+| `tools/presets.py` | the source of the built-in presets; it writes `app/src/presets.json` |
 | `installer/` | the NSIS script and third-party licences |
 | `tools/build-ffmpeg.sh` | the exact build of `wazn-clip.exe` |
 
@@ -72,6 +75,10 @@ Use Rust with the `x86_64-pc-windows-gnu` target and MinGW-w64: `cargo build --r
 
 The tests (`cargo test --release -p wazn-dsp`) need `clean_freesound_33711.wav` and `noisy_snr0.wav` from the `assets` folder of [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), placed in `vendor/DeepFilterNet/assets/`.
 
+## Releasing
+
+Raise the version in `app/Cargo.toml`, `app/app.rc`, `app/app.manifest` and `installer/wazn.nsi`, build, and publish a GitHub release whose tag is the version (`v1.2.0`) with the installer attached as `WaznSetup.exe`. Every copy from 1.1.0 on finds it by itself and checks its SHA-256 before running it.
+
 ## Credits
 
-Built on DeepFilterNet, RNNoise, FFmpeg, x264, wry, tao and others. See [THIRD-PARTY.txt](installer/licenses/THIRD-PARTY.txt). Wazn is an independent project, not affiliated with any headset or mixer maker.
+Built on DeepFilterNet, RNNoise, FFmpeg, x264, wry, tao and others. See [THIRD-PARTY.txt](installer/licenses/THIRD-PARTY.txt). Wazn is an independent project, not affiliated with any headset, mixer or game maker. Game names only say what a preset is meant for; the tuning is Wazn's own.

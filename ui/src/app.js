@@ -260,7 +260,7 @@ function mic(){
         h("div",{style:"margin-bottom:8px"},seg("mic.ai.mode",[["light",t("ai_light")],["ultra",t("ai_ultra")]])),
         slide("mic.ai.strength",t("strength"),0,100,"%"),
         h("p",{class:"small soft"},m.ai.mode==="ultra"?t("ai_ultra_h",{x:cost}):t("ai_light_h"))),
-      unit("mic.nr.on",t("nr"),null,slide("mic.nr.background",t("background"),0,100,"%"),slide("mic.nr.impact",t("impact"),0,100,"%"),hits),
+      unit("mic.nr.on",t("nr"),null,slide("mic.nr.background",t("background"),0,100,"%"),slide("mic.nr.impact",t("impact"),0,100,"%",{disabled:!m.ai.on}),m.ai.on?hits:h("p",{class:"small soft"},t("impact_ai"))),
       unit("mic.gate.on",t("gate"),gs,
         h("div",{class:"row",style:"margin-bottom:8px;min-height:28px"},h("span",{class:"grow small soft"},t("gate_auto")),sw("mic.gate.auto",t("gate_auto"))),
         slide("mic.gate.threshold",t("threshold"),-80,-10,"dB",{disabled:m.gate.auto}),slide("mic.gate.depth",t("depth"),6,80,"dB"),slide("mic.gate.hold",t("hold"),0,600,"ms",{step:10})),
@@ -290,8 +290,8 @@ const FREQ=[32,64,125,250,500,1000,2000,4000,8000,16000];
 function eqOf(id){
   const mine=C.presets.find(p=>p.id===id);if(mine?.eq)return{...structuredClone(mine.eq),on:true,preset:id};
   const p=S.presets.eq.find(p=>p.id===id);
-  const bands=p.bands?structuredClone(p.bands):p.g.map((g,i)=>({kind:i===0?"lowshelf":i===9?"highshelf":"peak",freq:FREQ[i],gain:g,q:i===0||i===9?.7:1.2,on:true}));
-  return{on:true,preset:id,bands};
+  const bands=p.bands?structuredClone(p.bands):FREQ.map((f,i)=>({kind:i===0?"lowshelf":i===9?"highshelf":"peak",freq:f,gain:0,q:i===0||i===9?.7:1.2,on:true}));
+  return{on:true,preset:id,pre:p.pre||0,bands};
 }
 function mag(b,f){ // the same filter shapes the audio thread uses
   if(!b.on)return 0;
@@ -353,9 +353,9 @@ function eqPanel(path,who,spec){
   };
   if(spec)ticks.push(m=>{if(m.s){bars=m.s;paint()}});
   requestAnimationFrame(paint);new ResizeObserver(paint).observe(box);info();
-  const opts=[...S.presets.eq.filter(p=>p.for.includes(who)).map(p=>({id:p.id,l:C.lang==="ar"?p.ar:p.en})),...C.presets.filter(p=>p.kind==="eq").map(p=>({id:p.id,l:p.name,mine:1}))];
+  const opts=[...S.presets.eq.filter(p=>p.for.includes(who)).map(p=>({id:p.id,l:C.lang==="ar"?p.ar:p.en,game:who==="game"&&p.ar===p.en})),...C.presets.filter(p=>p.kind==="eq").map(p=>({id:p.id,l:p.name,mine:1}))];
   return h("section",{style:`--c:${color}`},
-    h("div",{class:"row wrap",style:"margin-bottom:10px"},h("h2",{},t("eq")),h("div",{class:"chips grow"},opts.map(o=>h("button",{class:"chip","aria-pressed":String(e.preset===o.id),onclick:()=>{band=-1;set(path,eqOf(o.id))}},o.l,o.mine?h("span",{class:"x",title:t("delete"),role:"button",onclick:v=>{v.stopPropagation();dropPreset(o.id)}},"×"):null)),
+    h("div",{class:"row wrap",style:"margin-bottom:10px"},h("h2",{},t("eq")),h("div",{class:"chips grow"},opts.map((o,i)=>[o.game&&!opts[i-1]?.game?h("span",{class:"brk small soft"},t("by_game")):o.mine&&opts[i-1]&&!opts[i-1].mine?h("span",{class:"brk small soft"},t("my_presets")):null,h("button",{class:"chip","aria-pressed":String(e.preset===o.id),onclick:()=>{band=-1;set(path,eqOf(o.id))}},o.l,o.mine?h("span",{class:"x",title:t("delete"),role:"button",onclick:v=>{v.stopPropagation();dropPreset(o.id)}},"×"):null)]),
       e.preset==="custom"?h("button",{class:"chip","aria-pressed":"true"},t("custom")):null),
       btn(t("save_preset"),()=>savePreset(path,who),"line"),sw(path+".on",t("eq"))),
     box,bandEl);
@@ -528,6 +528,28 @@ function welcome(){
 }
 let welTick=null;
 
+/* ---------- update: the page waits, blurred, until the new version is in ---------- */
+let upd=null,updBody=null;
+function update(u){
+  if(!u||!u.state)return;
+  S.update=u;
+  if(!upd){
+    wel?.close();for(const d of[...dialogs])d.close();document.querySelector(".menu")?.remove();
+    updBody=h("div");upd=h("dialog",{class:"upd","aria-label":t("up_title")},updBody);
+    upd.addEventListener("cancel",e=>e.preventDefault());upd.addEventListener("keydown",e=>{if(e.key==="Escape")e.preventDefault()});
+    root_.classList.add("wait");app.append(upd);upd.showModal();
+  }
+  const go_=()=>{send({cmd:"update"});update({...u,state:"downloading",pct:0})},v=t("up_ver",{x:u.version,s:size(u.size||0)});
+  const busy=u.state==="downloading"||u.state==="installing",pct=u.state==="installing"?100:u.pct||0;
+  if(busy&&updBody.dataset.s==="busy"){updBody.querySelector(".hbar i").style.transform=`scaleX(${pct/100})`;updBody.querySelector(".st").textContent=u.state==="installing"?t("up_install"):t("up_down",{x:pct});return}
+  updBody.dataset.s=busy?"busy":u.state;
+  updBody.replaceChildren(...(busy?[h("h1",{},t("up_busy")),h("p",{class:"soft st"},u.state==="installing"?t("up_install"):t("up_down",{x:pct})),h("div",{class:"hbar"},h("i",{style:`transform:scaleX(${pct/100})`}))]
+    :u.state==="failed"?[h("h1",{},t("up_fail")),h("p",{class:"soft"},t(u.why==="checksum"?"up_sum":u.why==="install"?"up_inst":"up_net")),h("div",{class:"row wrap"},btn(t("up_again"),go_,"main"),btn(t("up_page"),()=>send({cmd:"open",what:"releases"})),btn(t("up_skip"),closeUpdate,"line"))]
+    :[h("h1",{},t("up_title")),h("p",{class:"soft"},v),h("p",{class:"small faint"},t("up_h")),btn(t("up_now"),go_,"main big")]));
+  updBody.querySelector("button")?.focus({focusVisible:false});
+}
+function closeUpdate(){upd?.remove();upd=null;root_.classList.remove("wait");S.update=null}
+
 /* ---------- dialogs, menus, toasts ---------- */
 const dialogs=[];
 function dialog(...kids){
@@ -556,7 +578,8 @@ window.W={on(m){
   if(!S&&m.ev!=="hello")return;
   switch(m.ev){
     case"m":L.meters=m;paintMeters();welTick&&welTick(m);break;
-    case"hello":S=m;C=m.config;L.apps=m.apps||[];draw();if(!C.welcomed)welcome();break;
+    case"hello":S=m;C=m.config;L.apps=m.apps||[];draw();if(m.update?.state)update(m.update.state==="failed"?{...m.update,state:"available"}:m.update);else if(!C.welcomed)welcome();break;
+    case"update":update(m);break;
     case"config":C=m.config;draw();break;
     case"system":{const had=!!cable();S.system=m;draw();if(!had&&cable()&&wel?.open)welcome();break}
     case"apps":L.apps=m.apps;if(page==="mixer"||page==="fx")draw();break;

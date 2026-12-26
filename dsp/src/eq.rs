@@ -84,6 +84,8 @@ struct Stage {
 /// Parametric equaliser for one or two channels, planar buffers.
 pub struct Eq {
     stages: Vec<Stage>,
+    pre: f32,
+    pre_to: f32,
 }
 impl Default for Eq {
     fn default() -> Self {
@@ -92,10 +94,11 @@ impl Default for Eq {
 }
 impl Eq {
     pub fn new() -> Self {
-        Eq { stages: Vec::new() }
+        Eq { stages: Vec::new(), pre: 1.0, pre_to: 1.0 }
     }
 
-    pub fn set(&mut self, on: bool, bands: &[Band]) {
+    pub fn set(&mut self, on: bool, pre_db: f32, bands: &[Band]) {
+        self.pre_to = if on { crate::db_to_lin(pre_db.clamp(-24.0, 12.0)) } else { 1.0 };
         while self.stages.len() < bands.len() {
             self.stages.push(Stage { cur: Coefs::IDENTITY, target: Coefs::IDENTITY, st: Default::default() });
         }
@@ -114,6 +117,15 @@ impl Eq {
     }
 
     pub fn process(&mut self, chans: &mut [&mut [f32]]) {
+        if self.pre != 1.0 || self.pre_to != 1.0 {
+            for ch in chans.iter_mut() {
+                let n = ch.len() as f32;
+                for (i, v) in ch.iter_mut().enumerate() {
+                    *v *= self.pre + (self.pre_to - self.pre) * (i as f32 + 1.0) / n;
+                }
+            }
+            self.pre = self.pre_to;
+        }
         const SUB: usize = 32;
         for s in self.stages.iter_mut() {
             if s.cur == Coefs::IDENTITY && s.target == Coefs::IDENTITY {

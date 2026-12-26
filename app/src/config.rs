@@ -191,7 +191,7 @@ impl Default for Config {
     fn default() -> Self {
         let hk = [("save", "Alt+F8"), ("save_short", "Alt+F7"), ("record", "Alt+F6"), ("mute", "Alt+F2"), ("share_game", "Alt+F3"), ("share_media", "Alt+F4x"), ("monitor", ""), ("show", "")];
         Config {
-            version: 1,
+            version: 2,
             lang: "ar".into(),
             welcomed: false,
             mic_device: String::new(),
